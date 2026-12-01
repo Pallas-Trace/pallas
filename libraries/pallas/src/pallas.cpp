@@ -923,15 +923,8 @@ std::map<std::tuple<Token, std::string>, pallas_duration_t> Thread::getSnapshotV
         if (start_index + 1 < end_index) {
             output[sequence_token_name] = s.exclusive_durations->computeDurationBetween(start_index + 1, end_index);
         }
-        // Then we need to compute the pro-ratio of the starting and the end events
-        // First we compute the capped duration, like in the following diagram
-        //                 start                    end
-        //   event_start    |           event_end    |
-        //       [          |               ]        |
-        //       [##########|###############]        | duration ( 25 ticks )
-        //       [#####     |        ##  ###]        | exclusive_duration ( 10 ticks = 40% of duration )
-        //       [          |###############]        | capped_duration ( 15 ticks )
-        //       [          |###        # ##]        | exclusive_duration * capped_duration / duration = 6 ticks
+        // Then the starting and ending occurrences: when they straddle start or end,
+        // partialExclusiveDuration() computes the part of their exclusive time within [start, end].
         // Starting event:
         pallas_timestamp_t start_event_start = s.timestamps->at(start_index);
         pallas_duration_t start_event_duration = s.durations->at(start_index);
@@ -993,15 +986,8 @@ std::map<std::string, pallas_duration_t> Thread::getSnapshotViewByName(pallas_ti
         if (start_index + 1 < end_index) {
             output[sequence_name] = s.exclusive_durations->computeDurationBetween(start_index + 1, end_index);
         }
-        // Then we need to compute the pro-ratio of the starting and the end events
-        // First we compute the capped duration, like in the following diagram
-        //                 start                    end
-        //   event_start    |           event_end    |
-        //       [          |               ]        |
-        //       [##########|###############]        | duration ( 25 ticks )
-        //       [#####     |        ##  ###]        | exclusive_duration ( 10 ticks = 40% of duration )
-        //       [          |###############]        | capped_duration ( 15 ticks )
-        //       [          |###        # ##]        | exclusive_duration * capped_duration / duration = 6 ticks
+        // Then the starting and ending occurrences: when they straddle start or end,
+        // partialExclusiveDuration() computes the part of their exclusive time within [start, end].
         // Starting event:
         pallas_timestamp_t start_event_start = s.timestamps->at(start_index);
         pallas_duration_t start_event_duration = s.durations->at(start_index);
