@@ -300,10 +300,13 @@ pallas_duration_t LinkedDurationVector::computeDurationBetween(size_t start_inde
             // Whole sub-array: use its statistics (no need to load it)
             sum += sub->mean * sub->size;
         } else {
+            // Partial sub-array: load it once and read it directly
+            // (at() would look for the sub-array again for every element)
             size_t from = std::max(start_index, sub->starting_index);
             size_t to = std::min(end_index, sub_end);
+            ensure_loaded(sub);
             for (size_t i = from; i < to; i++)
-                sum += at(i);
+                sum += (*sub)[i];
         }
     }
     return sum;
