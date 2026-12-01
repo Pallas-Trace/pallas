@@ -2,8 +2,11 @@
  * Copyright (C) Telecom SudParis
  * See LICENSE in top-level directory.
  */
+#include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <iomanip>
 
@@ -23,42 +26,127 @@ bool flamegraph = false;
 bool csv = false;
 bool csv_bulk = false;
 int nb_intervals = 0;
+bool show_structure = false;
+
+/* Column layout of the human-readable output:
+ *   [Token] [Timestamps] [Durations] [Thread] [Token (verbose)] Content
+ * Each column is followed by COLUMN_SEPARATOR. */
+static int TIMESTAMP_WIDTH = 21;
+static int DURATION_WIDTH = 21;
+static constexpr int STRUCTURE_WIDTH = 16;
+static constexpr int VERBOSE_TOKEN_WIDTH = 10;
+static constexpr const char* COLUMN_SEPARATOR = "  ";
+static int thread_column_width = 10;
+
+/* Durations are only known for sequences and loops, so they are only shown in structure mode. */
+static bool _durations_shown() {
+  return show_durations && show_structure;
+}
+
+static bool _thread_column_shown() {
+  return !per_thread && !show_structure;
+}
 
 static void _print_timestamp(pallas_timestamp_t ts) {
   if (show_timestamps) {
     std::cout.precision(9);
-    std::cout << std::right << std::setw(21) << std::fixed << ts / 1e9;
-  }
-}
-static void _print_timestamp_header() {
-  if (show_timestamps && (!flamegraph) && (!csv) && (!csv_bulk) ) {
-    std::cout << std::right << std::setw(21) << "Timestamp";
+    std::cout << std::right << std::setw(TIMESTAMP_WIDTH) << std::fixed << ts / 1e9 << COLUMN_SEPARATOR;
   }
 }
 
-static void _print_duration(pallas_timestamp_t d) {
-  if (show_durations) {
+static void _print_blank_timestamp() {
+  if (show_timestamps) {
+    std::cout << std::setw(TIMESTAMP_WIDTH) << "" << COLUMN_SEPARATOR;
+  }
+}
+
+static void _print_duration(pallas_duration_t d) {
+  if (_durations_shown()) {
     std::cout.precision(9);
-    std::cout << std::right << std::setw(21) << std::fixed << d / 1e9;
+    std::cout << std::right << std::setw(DURATION_WIDTH) << std::fixed << d / 1e9 << COLUMN_SEPARATOR;
   }
 }
 
-static void _print_duration_header() {
-  if (show_durations && (!flamegraph) && (!csv)) {
-    std::cout << std::right << std::setw(21) << "Duration";
+static void _print_blank_duration() {
+  if (_durations_shown()) {
+    std::cout << std::setw(DURATION_WIDTH) << "" << COLUMN_SEPARATOR;
+  }
+}
+
+static void _print_thread(const char* name) {
+  if (_thread_column_shown()) {
+    std::cout << std::left << std::setw(thread_column_width) << name << std::right << COLUMN_SEPARATOR;
+  }
+}
+
+/* Number of displayed characters in a UTF-8 string (the structure tree uses multi-byte box characters). */
+static size_t _display_width(const std::string& s) {
+  size_t width = 0;
+  for (const unsigned char c : s) {
+    if ((c & 0xC0) != 0x80)
+      width++;
+  }
+  return width;
+}
+
+/* Print the structure cell, padded so that the following columns stay aligned. */
+static void _print_structure_cell(const std::string& cell) {
+  const size_t width = _display_width(cell);
+  std::cout << cell;
+  if (width < STRUCTURE_WIDTH)
+    std::cout << std::string(STRUCTURE_WIDTH - width, ' ');
+  std::cout << COLUMN_SEPARATOR;
+}
+
+static void _print_header() {
+  if (show_structure)
+    _print_structure_cell("Token");
+  if (show_timestamps)
+    std::cout << std::right << std::setw(TIMESTAMP_WIDTH) << "Timestamps" << COLUMN_SEPARATOR;
+  if (_durations_shown())
+    std::cout << std::right << std::setw(DURATION_WIDTH) << "Durations" << COLUMN_SEPARATOR;
+  _print_thread("Thread");
+  if (verbose && !show_structure)
+    std::cout << std::left << std::setw(VERBOSE_TOKEN_WIDTH) << "Token" << std::right;
+  std::cout << "Content" << std::endl;
+}
+
+/* Announce which thread is printed next (per-thread and structure modes). */
+static void _print_thread_banner(const pallas::Thread* thread) {
+  std::cout << "--- Thread " << thread->id << "(" << thread->getName() << ")" << " ---" << std::endl;
+}
+
+/* Size the timestamp and duration columns to fit the largest timestamp of the trace. */
+static void _compute_time_column_widths(pallas::GlobalArchive& trace) {
+  pallas_timestamp_t max_timestamp = 0;
+  for (auto* thread : trace.getThreadList()) {
+    max_timestamp = std::max(max_timestamp, thread->getLastTimestamp());
+  }
+  std::ostringstream formatted;
+  formatted.precision(9);
+  formatted << std::fixed << max_timestamp / 1e9;
+  const int value_width = static_cast<int>(formatted.str().size());
+  TIMESTAMP_WIDTH = std::max(static_cast<int>(strlen("Timestamps")), value_width);
+  DURATION_WIDTH = std::max(static_cast<int>(strlen("Durations")), value_width);
+}
+
+/* Compute the width of the thread column from the names of the threads. */
+static void _compute_thread_column_width(pallas::GlobalArchive& trace) {
+  thread_column_width = static_cast<int>(strlen("Thread"));
+  for (auto* thread : trace.getThreadList()) {
+    thread_column_width = std::max(thread_column_width, static_cast<int>(strlen(thread->getName())));
   }
 }
 
 /* Print one event */
 static void printEvent(const pallas::Thread* thread, const pallas::Token token, const pallas::EventOccurrence e) {
   _print_timestamp(e.timestamp);
-
-  if (!per_thread)
-    std::cout << std::right << std::setw(10) << thread->getName();
+  _print_blank_duration();
+  _print_thread(thread->getName());
   if (verbose) {
-    std::cout << std::right << std::setw(10) << thread->getTokenString(token);
+    std::cout << std::left << std::setw(VERBOSE_TOKEN_WIDTH) << thread->getTokenString(token) << std::right;
   }
-  std::cout << std::setw(4) << " " << thread->getEventString(e.event);
+  std::cout << thread->getEventString(e.event);
   thread->printEventAttribute(&e);
   std::cout << std::endl;
 }
@@ -265,9 +353,8 @@ void printThread(pallas::Thread *thread) {
         return;
     }
     auto reader = pallas::ThreadReader(thread->archive, thread->id, PALLAS_READ_FLAG_UNROLL_ALL);
-    _print_timestamp_header();
-    _print_duration_header();
-    std::cout << std::endl;
+    _print_thread_banner(thread);
+    _print_header();
     for (auto current_token = reader.pollCurToken();
          current_token != pallas::INVALID_TOKEN;
          current_token = reader.getNextToken()) {
@@ -311,6 +398,7 @@ void printIntervals(pallas::GlobalArchive& trace) {
 
 void printTrace(pallas::GlobalArchive& trace) {
     if (per_thread) {
+        _compute_time_column_widths(trace);
         for (auto* thread : trace.getThreadList()) {
             printThread(thread);
         }
@@ -318,9 +406,11 @@ void printTrace(pallas::GlobalArchive& trace) {
     }
     std::map<pallas::ThreadReader*, struct thread_data> threads_data;
 
-    _print_timestamp_header();
-    _print_duration_header();
-    std::cout << std::endl;
+    if (!flamegraph && !csv && !csv_bulk) {
+        _compute_thread_column_width(trace);
+        _compute_time_column_widths(trace);
+        _print_header();
+    }
     pallas::MultiThreadReader reader = pallas::MultiThreadReader(trace);
 
     if (csv || flamegraph) {
@@ -378,12 +468,12 @@ std::string getCurrentIndent(const pallas::ThreadReader& tr) {
 }
 
 void printThreadStructure(pallas::ThreadReader& tr) {
-    std::cout << "--- Thread " << tr.thread_trace->id << "(" << tr.thread_trace->getName() << ")" << " ---" << std::endl;
+    _print_thread_banner(tr.thread_trace);
+    _print_header();
     size_t last_timestamp = 0;
     auto current_token = tr.pollCurToken();
     while (true) {
-        std::cout << getCurrentIndent(tr) << std::left << std::setw(15 - ((tr.currentState.current_frame_index <= 1) ? 0 : tr.currentState.current_frame_index))
-                  << tr.thread_trace->getTokenString(current_token) << "";
+        _print_structure_cell(getCurrentIndent(tr) + tr.thread_trace->getTokenString(current_token));
         if (current_token.type == pallas::TypeEvent) {
             auto occ = tr.getEventOccurrence(current_token, tr.currentState.currentFrame->tokenCount[current_token]);
             pallas_assert_inferior_equal(last_timestamp, occ.timestamp);
@@ -396,19 +486,14 @@ void printThreadStructure(pallas::ThreadReader& tr) {
             pallas_assert_equals(occ.timestamp, tr.currentState.currentFrame->current_timestamp);
             last_timestamp = occ.timestamp;
             _print_timestamp(occ.timestamp);
-            if (show_durations) {
-                auto d = tr.thread_trace->getSequence(current_token)->durations->at(tr.currentState.currentFrame->tokenCount[current_token]);
-                std::cout << std::setw(21) << "";
-                std::cout.precision(9);
-                std::cout << std::right << std::setw(21) << std::fixed << d / 1e9;
+            if (_durations_shown()) {
+                _print_duration(tr.thread_trace->getSequence(current_token)->durations->at(tr.currentState.currentFrame->tokenCount[current_token]));
             }
             std::cout << std::endl;
         } else if (current_token.type == pallas::TypeLoop) {
-            if (show_durations) {
-                auto d = tr.getLoopDuration(current_token);
-                std::cout << std::setw(21) << "";
-                std::cout.precision(9);
-                std::cout << std::right << std::setw(21) << std::fixed << d / 1e9;
+            _print_blank_timestamp();
+            if (_durations_shown()) {
+                _print_duration(tr.getLoopDuration(current_token));
             }
             std::cout << std::endl;
         }
@@ -420,6 +505,7 @@ void printThreadStructure(pallas::ThreadReader& tr) {
 }
 
 void printStructure(const int flags, pallas::GlobalArchive& trace) {
+  _compute_time_column_widths(trace);
   for (auto * thread: trace.getThreadList()) {
       if(thread_to_print >= 0 && thread->id != thread_to_print) continue;
       auto tr = pallas::ThreadReader(
@@ -450,7 +536,6 @@ void usage(const char* prog_name) {
 
 int main(const int argc, char* argv[]) {
   int flags = PALLAS_READ_FLAG_UNROLL_ALL;
-  bool show_structure = false;
   char* trace_name = nullptr;
 
   for (int nb_opts = 1; nb_opts < argc; nb_opts++) {
