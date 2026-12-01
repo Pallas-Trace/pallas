@@ -146,8 +146,8 @@ std::string toString(TimestampStorage alg);
  */
 TimestampStorage timestampStorageFromString(const std::string& str);
 
-/** Default amount of memory used by the timestamps / durations loaded from a trace: 8 GiB. */
-const size_t maxMemoryDefault = 8ull * 1024 * 1024 * 1024;
+/** Default amount of memory used by the timestamps / durations loaded from a trace: 1 GiB. */
+const size_t maxMemoryDefault = 1ull * 1024 * 1024 * 1024;
 
 /**
  * Parses an amount of memory: a number of bytes, optionally followed by a unit
