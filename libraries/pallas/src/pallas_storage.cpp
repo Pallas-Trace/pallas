@@ -790,6 +790,8 @@ void pallas::LinkedVector::write_to_file(FILE* infoFile, FILE* dataFile, const P
     auto* sub_array = first;
     while (sub_array) {
         if (sub_array->array != nullptr) {
+            // write_to_file frees the array: the cache must not manage it anymore
+            this->parameter_handler.cache.remove(sub_array);
             sub_array->write_to_file(dataFile, parameter_handler);
         }
         _pallas_fwrite(&sub_array->size, sizeof(sub_array->size), 1, infoFile);
@@ -862,6 +864,8 @@ void pallas::LinkedDurationVector::write_to_file(FILE* vectorFile, FILE* valueFi
     auto* sub_array = first;
     while (sub_array) {
         if (sub_array->array != nullptr) {
+            // write_to_file frees the array: the cache must not manage it anymore
+            this->parameter_handler.cache.remove(sub_array);
             sub_array->write_to_file(valueFile, parameter_handler);
         }
         _pallas_fwrite(&sub_array->size, sizeof(sub_array->size), 1, vectorFile);
@@ -953,8 +957,6 @@ void pallas::LinkedVector::load_data(SubArray* sub) {
     ret = fseek(f.file, sub->offset, 0);
   }
   sub->array = _pallas_compress_read(sub->size, f.file, parameter_handler);
-    parameter_handler.loaded_durations_size += sub->size * sizeof(uint64_t);
-    parameter_handler.subvector_queue.emplace_back(sub);
 }
 
 
@@ -971,8 +973,6 @@ void pallas::LinkedDurationVector::load_data(SubArray* sub) {
         ret = fseek(f.file, sub->offset, 0);
     }
     sub->array = _pallas_compress_read(sub->size, f.file, parameter_handler);
-    parameter_handler.loaded_durations_size += sub->size * sizeof(uint64_t);
-    parameter_handler.subvector_queue.emplace_back(sub);
 }
 
 /**************** Storage Functions ****************/
@@ -1888,6 +1888,8 @@ void pallas::ParameterHandler::writeToFile(FILE* file) const {
 
 pallas::ParameterHandler::ParameterHandler(FILE* file) {
   readFromFile(file);
+  // The runtime settings (e.g. maxMemory) are not stored in the trace
+  loadRuntimeConfig();
 }
 
 

@@ -136,6 +136,12 @@ Here are the configuration options with specific values:
 Here are the configuration options with number values:
 - `zstdCompressionLevel`: Specifies the compression level used by ZSTD. Integer.
 - `maxLoopLength`: Specifies the maximum loop length, if using a truncated loop finding algorithm. Integer.
+- `maxMemory`: Specifies the maximum amount of memory used by the timestamps and durations loaded when reading a
+  trace (8 GiB by default). When this budget is reached, the least recently used data is unloaded (it is reloaded
+  from the trace when needed). A number of bytes, optionally followed by a unit: `K`, `M`, `G` or `T`
+  (powers of 1024), e.g. `maxMemory=512M`. It can also be set with the `PALLAS_MAX_MEMORY` environment variable
+  (which takes precedence over the configuration file), or with `ParameterHandler::setMaxMemory()`.
+  Unlike the other options, it is a runtime setting: it is not stored in the trace, and it applies when reading.
 
 ## Contributing
 
