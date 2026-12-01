@@ -112,44 +112,45 @@ target_link_libraries(pallas
 # too or the linker can't find zstd where it's not in a default search
 # path (e.g. Homebrew's zstd on macOS).
 target_link_directories(pallas PUBLIC ${ZSTD_LIBRARY_DIRS})
-if (DOXYGEN_FOUND AND BUILD_DOC)
-    set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/doc")
-    set(DOXYGEN_EXTRACT_PRIVATE YES)
-    set(DOXYGEN_EXTRACT_PRIV_VIRTUAL YES)
-    set(DOXYGEN_EXTRACT_ALL YES)
-    set(DOXYGEN_EXTRACT_PACKAGE YES)
-    set(DOXYGEN_HTML_COLORSTYLE LIGHT)
-    set(DOXYGEN_GENERATE_LATEX NO)
-    set(DOXYGEN_JAVADOC_AUTOBRIEF YES)
-    set(DOXYGEN_RECURSIVE YES)
+if (BUILD_DOC)
+    find_package(Doxygen)
+    if (DOXYGEN_FOUND)
+        set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/doc")
+        set(DOXYGEN_EXTRACT_PRIVATE YES)
+        set(DOXYGEN_EXTRACT_PRIV_VIRTUAL YES)
+        set(DOXYGEN_EXTRACT_ALL YES)
+        set(DOXYGEN_EXTRACT_PACKAGE YES)
+        set(DOXYGEN_HTML_COLORSTYLE LIGHT)
+        set(DOXYGEN_GENERATE_LATEX NO)
+        set(DOXYGEN_JAVADOC_AUTOBRIEF YES)
+        set(DOXYGEN_RECURSIVE YES)
 
-    set(DOXYGEN_ENABLE_PREPROCESSING YES)
-    set(DOXYGEN_MACRO_EXPANSION YES)
-    set(DOXYGEN_EXPAND_ONLY_PREDEF YES)
-#    set(DOXYGEN_MACRO_EXPANSION YES)
+        set(DOXYGEN_ENABLE_PREPROCESSING YES)
+        set(DOXYGEN_MACRO_EXPANSION YES)
+        set(DOXYGEN_EXPAND_ONLY_PREDEF YES)
+        #set(DOXYGEN_MACRO_EXPANSION YES)
 
-    set(DOXYGEN_PREDEFINED "CXX(x)=x" \\\n
-            "C_CXX(x,y)=y" \\\n
-            "DEFINE_Vector(type, name)=std::vector<type> name { std::vector<type>() }" \\\n
-            "DEFINE_TokenCountMap(name)=TokenCountMap name" \\\n
-            "PALLAS(x)=pallas::x" \\\n
-            "__cplusplus")
+        set(DOXYGEN_PREDEFINED "CXX(x)=x" \\\n
+                "C_CXX(x,y)=y" \\\n
+                "DEFINE_Vector(type, name)=std::vector<type> name { std::vector<type>() }" \\\n
+                "DEFINE_TokenCountMap(name)=TokenCountMap name" \\\n
+                "PALLAS(x)=pallas::x" \\\n
+                "__cplusplus")
 
-    set(DOXYGEN_STRIP_FROM_PATH "${CMAKE_CURRENT_SOURCE_DIR}" ${CMAKE_CURRENT_BINARY_DIR})
+        set(DOXYGEN_STRIP_FROM_PATH "${CMAKE_CURRENT_SOURCE_DIR}" ${CMAKE_CURRENT_BINARY_DIR})
 
-    # note the option ALL which allows to build the docs together with the application
-    doxygen_add_docs(pallas_doc ALL
-            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-            COMMENT "Generating API documentation with Doxygen"
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pallas/
-            ${CMAKE_CURRENT_SOURCE_DIR}/include/pallas/utils
-            ${CMAKE_CURRENT_BINARY_DIR}/include/pallas/
-            ${CMAKE_CURRENT_SOURCE_DIR}/src
-    )
+        # note the option ALL which allows to build the docs together with the application
+        doxygen_add_docs(pallas_doc ALL
+                WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+                COMMENT "Generating API documentation with Doxygen"
+                ${CMAKE_CURRENT_SOURCE_DIR}/include/pallas/
+                ${CMAKE_CURRENT_SOURCE_DIR}/include/pallas/utils
+                ${CMAKE_CURRENT_BINARY_DIR}/include/pallas/
+                ${CMAKE_CURRENT_SOURCE_DIR}/src
+        )
 
-    install(DIRECTORY "${DOXYGEN_OUTPUT_DIRECTORY}" TYPE DOC)
-else ()
-    if (NOT DOXYGEN_FOUND)
+        install(DIRECTORY "${DOXYGEN_OUTPUT_DIRECTORY}" TYPE DOC)
+    else ()
         message("Doxygen need to be installed to generate the doxygen documentation")
     endif ()
 endif ()

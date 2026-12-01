@@ -75,7 +75,6 @@ if (_PIP AND APPLE)
         set(ZSTD_LIBRARIES ${ZSTD_STATIC_LIBRARY})
     endif()
 endif()
-find_package(Doxygen)
 find_package(unordered_dense CONFIG)
 if (NOT unordered_dense_FOUND)
     # Download unordered_dense via git submodule
