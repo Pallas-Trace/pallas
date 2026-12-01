@@ -439,8 +439,10 @@ class LinkedDurationVector {
     pallas_duration_t computeDurationBetween(size_t start_index, size_t end_index);
     /**
      * Returns the exact sum of the `count` elements starting at index `start`.
-     * The SubArrays are walked once, in order: summing a range this way is
-     * linear in `count`, whereas calling at() on each element walks back from
+     * The SubArrays are walked once, in reverse order.
+     * This is usually called for the latest-added values.
+     * Thus, using this method is linear in `count`,
+     * whereas calling at() on each element walks back from
      * the last SubArray every time.
      */
     [[nodiscard]] pallas_duration_t sum(size_t start, size_t count);
