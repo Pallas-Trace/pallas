@@ -35,6 +35,7 @@ set(PALLAS_UTILS_HEADERS
         include/pallas/utils/pallas_storage.h
         include/pallas/utils/pallas_timestamp.h
        include/pallas/utils/pallas_parameter_handler.h
+        include/pallas/utils/pallas_subarray_cache.h
 )
 
 target_sources(pallas
@@ -50,6 +51,7 @@ target_sources(pallas
         src/pallas_write.cpp
         src/pallas_linked_vector.cpp
         src/pallas_parameter_handler.cpp
+        src/pallas_subarray_cache.cpp
         src/pallas_record.cpp
         ${PALLAS_UTILS_HEADERS}
         PUBLIC

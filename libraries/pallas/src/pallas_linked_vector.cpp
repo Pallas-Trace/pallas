@@ -4,7 +4,6 @@
  */
 
 #include <algorithm>
-#include <deque>
 #include <iostream>
 #include <sstream>
 
@@ -160,12 +159,25 @@ uint64_t* LinkedVector::add(uint64_t val) {
 }
 
 SAME_FOR_BOTH_VECTORS(void, load_all_data() {
-    auto* v = first;
-    while (v) {
-        load_data(v);
-        loaded_subarrays.insert(v);
-        v = v->next;
+    for (auto* v = first; v != nullptr; v = v->next) {
+        if (v->array == nullptr)
+            load_data(v);
+        else
+            // Pin it: the cache must not evict it anymore
+            parameter_handler.cache.remove(v);
     }
+})
+
+SAME_FOR_BOTH_VECTORS(void, ensure_loaded(SubArray* sub) {
+    if (sub->array != nullptr) {
+        parameter_handler.cache.touch(sub);
+        return;
+    }
+    const size_t bytes = sub->size * sizeof(uint64_t);
+    // Evict before loading, so that the new SubArray can't be evicted right away
+    parameter_handler.cache.makeRoom(bytes);
+    load_data(sub);
+    parameter_handler.cache.insert(sub, bytes);
 })
 
 
@@ -192,31 +204,9 @@ uint64_t& LinkedVector::operator[](size_t pos) {
         if (pos == correct_sub->starting_index + correct_sub->size - 1) {
             return correct_sub->last_value;
         }
-        while (parameter_handler.loaded_durations_size > parameter_handler.max_memory_durations) {
-            auto* temp = (SubArray*)parameter_handler.subvector_queue.front();
-            parameter_handler.subvector_queue.pop_front();
-            delete[] temp->array;
-            temp->array = nullptr;
-            parameter_handler.loaded_durations_size -= temp->size * sizeof(uint64_t);
-        }
-        load_data(correct_sub);
-        loaded_subarrays.insert(correct_sub);
     }
+    ensure_loaded(correct_sub);
     return (*correct_sub)[pos];
-}
-
-void LinkedDurationVector::ensure_loaded(SubArray* sub) {
-    if (sub->array != nullptr)
-        return;
-    while (parameter_handler.loaded_durations_size > parameter_handler.max_memory_durations) {
-        auto* temp = (SubArray*)parameter_handler.subvector_queue.front();
-        parameter_handler.subvector_queue.pop_front();
-        delete[] temp->array;
-        temp->array = nullptr;
-        parameter_handler.loaded_durations_size -= temp->size * sizeof(uint64_t);
-    }
-    load_data(sub);
-    loaded_subarrays.insert(sub);
 }
 
 uint64_t& LinkedDurationVector::operator[](size_t pos) {
@@ -276,9 +266,7 @@ size_t LinkedVector::getFirstOccurrenceBefore(pallas_timestamp_t ts) {
         }
         return 0;
     }
-    if (current_subarray->array == nullptr) {
-        load_data(current_subarray);
-    }
+    ensure_loaded(current_subarray);
     // Then we do a dichotomy.
     size_t start = 0;
     size_t end = current_subarray->size - 1;
@@ -342,33 +330,17 @@ uint64_t& LinkedDurationVector::back() {
 }
 
 void LinkedVector::free_data() {
-    if (first == nullptr)
-        return;
-    auto& dq = parameter_handler.subvector_queue;
-    for (auto* sub : loaded_subarrays) {
-        // We need to remove the subvector from the global memory queue
-        auto it = std::find(dq.begin(), dq.end(), sub);
-        if (it != dq.end()) {
-            dq.erase(it);
-        }
+    for (auto* sub = first; sub != nullptr; sub = sub->next) {
+        parameter_handler.cache.remove(sub);
         delete[] sub->array;
         sub->array = nullptr;
-        parameter_handler.loaded_durations_size -= sub->size;
     }
 }
 void LinkedDurationVector::free_data() {
-    if (first == nullptr)
-        return;
-    auto& dq = parameter_handler.subvector_queue;
-    for (auto* sub : loaded_subarrays) {
-        // We need to remove the subvector from the global memory queue
-        auto it = std::find(dq.begin(), dq.end(), sub);
-        if (it != dq.end()) {
-            dq.erase(it);
-        }
+    for (auto* sub = first; sub != nullptr; sub = sub->next) {
+        parameter_handler.cache.remove(sub);
         delete[] sub->array;
         sub->array = nullptr;
-        parameter_handler.loaded_durations_size -= sub->size;
     }
 }
 
@@ -378,13 +350,10 @@ LinkedVector::~LinkedVector() {
         // All the subvectors were allocated using a single big calloc
 #ifdef DEBUG
         auto* temp = first;
-        auto& dq = parameter_handler.subvector_queue;
-        for (int i = 0; i < n_sub_array; i ++, temp++) {
-            // Check we've correctly cleared it
-            // And cleared it from the queue
+        for (size_t i = 0; i < n_sub_array; i ++, temp++) {
+            // Check we've correctly cleared it, and removed it from the cache
             pallas_assert(temp->array == nullptr);
-            auto it = std::find(dq.begin(), dq.end(), temp);
-            pallas_assert(it == dq.end());
+            pallas_assert(!temp->isCached());
         }
 #endif
         free(first);
@@ -404,13 +373,10 @@ LinkedDurationVector::~LinkedDurationVector() {
         // All the subvectors were allocated using a single big calloc
 #ifdef DEBUG
         auto* temp = first;
-        auto& dq = parameter_handler.subvector_queue;
-        for (int i = 0; i < n_sub_array; i ++, temp++) {
-            // Check we've correctly cleared it
-            // And cleared it from the queue
+        for (size_t i = 0; i < n_sub_array; i ++, temp++) {
+            // Check we've correctly cleared it, and removed it from the cache
             pallas_assert_equals(temp->array, nullptr);
-            auto it = std::find(dq.begin(), dq.end(), temp);
-            pallas_assert(it == dq.end());
+            pallas_assert(!temp->isCached());
         }
 #endif
         free(first);
@@ -433,11 +399,12 @@ SAME_FOR_BOTH_VECTORS(void, reset_offsets() {
 })
 
 SAME_FOR_BOTH_VECTORS(uint64_t*, as_flat_array() {
-    load_all_data();
     auto * output = new uint64_t[size];
     auto * start = first;
     size_t i = 0;
     while (start != nullptr) {
+        // Load the SubArrays one at a time: they don't need to fit in memory together
+        ensure_loaded(start);
         std::memcpy(&output[i], start->array, start->size * sizeof(uint64_t));
         i += start->size;
         start = start->next;
