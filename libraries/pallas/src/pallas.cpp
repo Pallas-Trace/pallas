@@ -5,8 +5,6 @@
 
 #include <algorithm>
 #include <iostream>
-#include <unordered_map>
-#include <set>
 #include <sstream>
 #include <vector>
 
@@ -708,248 +706,129 @@ std::map<std::tuple<Token, std::string>, pallas_duration_t> Thread::getSnapshotV
 }
 
 
-/** Time during which the occurrence [ts, ts+duration] overlaps [start, end]. */
-static pallas_duration_t overlapDuration(pallas_timestamp_t ts, pallas_duration_t duration,
-                                         pallas_timestamp_t start, pallas_timestamp_t end) {
-    pallas_timestamp_t lo = std::max(ts, start);
-    pallas_timestamp_t hi = std::min(ts + duration, end);
-    return lo < hi ? hi - lo : 0;
-}
-
-/** Inclusive time spent in the occurrences of `s` that overlap [start, end]. */
-static pallas_duration_t inclusiveDurationIn(Sequence* s, pallas_timestamp_t start, pallas_timestamp_t end) {
-    if (start >= end || s->timestamps->size == 0)
-        return 0;
-    if (end <= s->timestamps->front() || s->timestamps->back() + s->durations->back() <= start)
-        return 0;
-    size_t start_index = s->timestamps->getFirstOccurrenceBefore(start);
-    size_t end_index = s->timestamps->getFirstOccurrenceBefore(end);
-    pallas_duration_t sum = 0;
-    if (start_index + 1 < end_index)
-        sum += s->durations->computeDurationBetween(start_index + 1, end_index);
-    sum += overlapDuration(s->timestamps->at(start_index), s->durations->at(start_index), start, end);
-    if (end_index != start_index)
-        sum += overlapDuration(s->timestamps->at(end_index), s->durations->at(end_index), start, end);
-    return sum;
-}
-
-/** Collect the blocks directly called by `s` (looking through loops, but not through other blocks). */
-static void collectChildBlocks(const Thread* thread, const Sequence* s, std::set<Token>& out) {
-    for (const Token& token : s->tokens) {
-        if (token.type == TypeSequence) {
-            auto* child = thread->getSequence(token);
-            if (child->type == SEQUENCE_BLOCK)
-                out.insert(token);
-            else
-                collectChildBlocks(thread, child, out);
-        } else if (token.type == TypeLoop) {
-            auto* loop = thread->getLoop(token);
-            auto* repeated = thread->getSequence(loop->repeated_token);
-            if (repeated->type == SEQUENCE_BLOCK)
-                out.insert(loop->repeated_token);  // Loop over a function call
-            else
-                collectChildBlocks(thread, repeated, out);
-        }
-    }
-}
-
-/** Grammar information needed by partialExclusiveDuration. It only depends on the grammar of
- * the thread, so it is computed once per thread instead of at every call. */
-struct ChildInfo {
-    std::vector<Token> summed;   // children whose inclusive times can simply be added
-    std::vector<Token> unioned;  // children that can be nested in another child (and those containers)
-};
-struct ThreadGrammarCache {
-    const Thread* thread = nullptr;
-    size_t nb_sequences = 0;
-    std::map<Token, std::set<Token>> descendants;  // blocks reachable below a sequence
-    std::map<Token, ChildInfo> children;
+/** An occurrence of a block that is only partly within the window of a snapshot. */
+struct PartialOccurrence {
+    Sequence* sequence;
+    pallas_timestamp_t ts;        // Start of the occurrence
+    pallas_timestamp_t te;        // End of the occurrence
+    pallas_duration_t exclusive;  // Stored exclusive duration of the whole occurrence
 };
 
-/** Blocks that appear somewhere below the sequence `s` (memoized). */
-static const std::set<Token>& descendantBlocks(ThreadGrammarCache& cache, Token s) {
-    auto it = cache.descendants.find(s);
-    if (it != cache.descendants.end())
-        return it->second;
-    cache.descendants[s];  // Placeholder: protects against cycles (recursive calls)
-    std::set<Token> result;
-    for (const Token& token : cache.thread->getSequence(s)->tokens) {
-        Token child = token;
-        if (token.type == TypeLoop)
-            child = cache.thread->getLoop(token)->repeated_token;
-        else if (token.type != TypeSequence)
-            continue;
-        if (cache.thread->getSequence(child)->type == SEQUENCE_BLOCK)
-            result.insert(child);
-        const auto& below = descendantBlocks(cache, child);
-        result.insert(below.begin(), below.end());
-    }
-    auto& ref = cache.descendants[s];
-    ref = std::move(result);
-    return ref;
-}
-
-/** Per-thread grammar caches. An entry is removed when its thread is destroyed (see Thread::~Thread). */
-static std::unordered_map<const Thread*, ThreadGrammarCache> grammar_caches;
-
-/** Direct children of `s`, split between children to sum and children to merge (cached per thread). */
-static const ChildInfo& childInfo(const Thread* thread, Sequence* s) {
-    auto& cache = grammar_caches[thread];
-    if (cache.thread != thread || cache.nb_sequences != thread->nb_sequences) {
-        cache = ThreadGrammarCache();  // New (or reallocated) thread
-        cache.thread = thread;
-        cache.nb_sequences = thread->nb_sequences;
-    }
-    auto found = cache.children.find(s->id);
-    if (found != cache.children.end())
-        return found->second;
-
-    std::set<Token> children;
-    collectChildBlocks(thread, s, children);
-    children.erase(s->id);  // Recursive call: not handled
-    std::set<Token> overlapping;
-    for (const Token& d : children) {
-        const auto& below = descendantBlocks(cache, d);
-        if (below.size() < children.size()) {
-            for (const Token& c : below)
-                if (c != d && children.count(c)) {
-                    overlapping.insert(c);
-                    overlapping.insert(d);
-                }
-        } else {
-            for (const Token& c : children)
-                if (c != d && below.count(c)) {
-                    overlapping.insert(c);
-                    overlapping.insert(d);
-                }
-        }
-    }
-    ChildInfo info;
-    for (const Token& c : children)
-        (overlapping.count(c) ? info.unioned : info.summed).push_back(c);
-    return cache.children[s->id] = std::move(info);
-}
-
-/** Append to `out` the parts within [start, end] of the occurrences of `s`. */
-static void collectOverlaps(Sequence* s, pallas_timestamp_t start, pallas_timestamp_t end,
-                            std::vector<std::pair<pallas_timestamp_t, pallas_timestamp_t>>& out) {
-    if (start >= end || s->timestamps->size == 0)
-        return;
-    if (end <= s->timestamps->front() || s->timestamps->back() + s->durations->back() <= start)
-        return;
-    size_t start_index = s->timestamps->getFirstOccurrenceBefore(start);
-    size_t end_index = s->timestamps->getFirstOccurrenceBefore(end);
-    for (size_t i = start_index; i <= end_index; i++) {
-        pallas_timestamp_t lo = std::max(start, s->timestamps->at(i));
-        pallas_timestamp_t hi = std::min(end, s->timestamps->at(i) + s->durations->at(i));
-        if (lo < hi)
-            out.emplace_back(lo, hi);
-    }
-}
-
-/** Exclusive time of occurrence `index` of `s` that lies within [start, end].
- * Instead of assuming that the exclusive time is uniformly spread over the occurrence,
- * subtract the time spent in its direct children during [start, end].
- *
- * A child C may also appear deeper, below another child D (e.g. an OpenMP barrier called
- * directly by a parallel region and by the loops of this region): the occurrences of C that
- * are nested in D must not be subtracted twice. For such children (C and D), the measure of
- * the union of their occurrences is subtracted; the time of the other children is summed.
- * Which children are summed and which are merged only depends on the grammar: see childInfo(). */
-static pallas_duration_t partialExclusiveDuration(const Thread* thread, Sequence* s, size_t index,
-                                                  pallas_timestamp_t start, pallas_timestamp_t end) {
-    pallas_timestamp_t ts = s->timestamps->at(index);
-    pallas_duration_t duration = s->durations->at(index);
-    pallas_timestamp_t lo = std::max(start, ts);
-    pallas_timestamp_t hi = std::min(end, ts + duration);
-    if (hi <= lo)
+/** Sum of the stored exclusive durations of the occurrences of `s` that lie within [a, b]. */
+static pallas_duration_t containedExclusiveDuration(Sequence* s, pallas_timestamp_t a, pallas_timestamp_t b) {
+    auto* timestamps = s->timestamps;
+    if (a >= b || timestamps->size == 0 || timestamps->back() < a || b <= timestamps->front())
         return 0;
-    if (s->exclusive_durations->at(index) >= duration)
-        return hi - lo;  // No child call: the whole overlap is exclusive time
-    const ChildInfo& info = childInfo(thread, s);
-    pallas_duration_t children_time = 0;
-    std::vector<std::pair<pallas_timestamp_t, pallas_timestamp_t>> intervals;
-    for (const Token& child : info.summed)
-        children_time += inclusiveDurationIn(thread->getSequence(child), lo, hi);
-    for (const Token& child : info.unioned)
-        collectOverlaps(thread->getSequence(child), lo, hi, intervals);
-    if (!intervals.empty()) {
-        // Measure of the union of the intervals
-        std::sort(intervals.begin(), intervals.end());
-        pallas_timestamp_t cur_lo = intervals[0].first, cur_hi = intervals[0].second;
-        for (size_t i = 1; i < intervals.size(); i++) {
-            if (intervals[i].first > cur_hi) {
-                children_time += cur_hi - cur_lo;
-                cur_lo = intervals[i].first;
-                cur_hi = intervals[i].second;
-            } else {
-                cur_hi = std::max(cur_hi, intervals[i].second);
-            }
-        }
-        children_time += cur_hi - cur_lo;
+    // First occurrence starting at or after a
+    size_t first = timestamps->getFirstOccurrenceBefore(a);
+    pallas_timestamp_t first_ts = timestamps->at(first);
+    if (first_ts < a)
+        first++;
+    // Last occurrence starting at or before b. The occurrences of a block do not overlap,
+    // so only this one can end after b.
+    size_t last = timestamps->getFirstOccurrenceBefore(b);
+    if (last < first)
+        return 0;
+    pallas_timestamp_t last_ts = timestamps->at(last);
+    pallas_duration_t last_duration = s->durations->at(last);
+    if (last_ts + last_duration > b) {
+        if (last == first)
+            return 0;
+        last--;
     }
-    return children_time >= hi - lo ? 0 : hi - lo - children_time;
+    return s->exclusive_durations->computeDurationBetween(first, last + 1);
 }
 
 std::map<std::tuple<Token, std::string>, pallas_duration_t> Thread::getSnapshotView(pallas_timestamp_t start, pallas_timestamp_t end) const {
-    // This code is the exact same as Thread::getSnapshotViewByName
-    // Any modifications / fix to this should also be done to the former.
+    // The exclusive durations stored in the trace partition the time: at any moment, the time belongs
+    // to the innermost running block. So:
+    //  - an occurrence entirely within [start, end] contributes its stored exclusive duration;
+    //  - an occurrence that straddles start or end (they form the call stacks at start and at end)
+    //    contributes the part of the window it covers, minus the parts covered by its descendants.
+    //    These descendants are either other straddling occurrences, or occurrences entirely within
+    //    the window, whose stored exclusive durations are summed.
     auto output = std::map<std::tuple<Token, std::string>, pallas_duration_t>();
+    std::vector<Sequence*> blocks;  // Blocks with occurrences in the window
+    std::vector<PartialOccurrence> partial;
     for (size_t i = 1; i < nb_sequences; i++) {
         auto& s = sequences[i];
-        if (s.type != SEQUENCE_BLOCK)
+        if (s.type != SEQUENCE_BLOCK || s.timestamps->size == 0)
             continue;
-
-        if (end < s.timestamps->front() || s.timestamps->back() + s.durations->back() < start) {
+        pallas_timestamp_t last_ts = s.timestamps->back();
+        pallas_duration_t last_duration = s.durations->back();
+        if (end < s.timestamps->front() || last_ts + last_duration < start)
             continue;
-        }
+        blocks.push_back(&s);
         size_t start_index = s.timestamps->getFirstOccurrenceBefore(start);
         size_t end_index = s.timestamps->getFirstOccurrenceBefore(end);
-#ifdef DEBUG
-        if (s.timestamps->front() <= start) {
-            pallas_assert_inferior_equal(s.timestamps->at(start_index), start);
-            if (start_index + 1 < s.timestamps->size) {
-                pallas_assert_inferior_equal(start, s.timestamps->at(start_index + 1));
-            }
+        auto key = std::tuple<Token, std::string>(s.id, s.guessName(this));
+        // The occurrences strictly between start_index and end_index are within [start, end]
+        if (start_index + 1 < end_index)
+            output[key] = s.exclusive_durations->computeDurationBetween(start_index + 1, end_index);
+        auto add_occurrence = [&](size_t index) {
+            pallas_timestamp_t ts = s.timestamps->at(index);
+            pallas_duration_t duration = s.durations->at(index);
+            pallas_duration_t exclusive = s.exclusive_durations->at(index);
+            pallas_timestamp_t te = ts + duration;
+            if (!(start < te && ts < end))
+                return;  // Outside the window
+            if (start <= ts && te <= end)
+                output[key] += exclusive;
+            else
+                partial.push_back({&s, ts, te, exclusive});
+        };
+        add_occurrence(start_index);
+        if (end_index != start_index)
+            add_occurrence(end_index);
+    }
+
+    // Sort the straddling occurrences so that an occurrence comes before the ones nested in it.
+    // When two occurrences have the same span, the outer one has no exclusive time.
+    std::sort(partial.begin(), partial.end(), [](const PartialOccurrence& a, const PartialOccurrence& b) {
+        if (a.ts != b.ts)
+            return a.ts < b.ts;
+        if (a.te != b.te)
+            return a.te > b.te;
+        return a.exclusive < b.exclusive;
+    });
+    auto nested = [](const PartialOccurrence& inner, const PartialOccurrence& outer) {
+        return outer.ts <= inner.ts && inner.te <= outer.te;
+    };
+    std::vector<size_t> children;
+    for (size_t j = 0; j < partial.size(); j++) {
+        const auto& p = partial[j];
+        pallas_timestamp_t lo = std::max(start, p.ts);
+        pallas_timestamp_t hi = std::min(end, p.te);
+        // The straddling occurrences directly nested in p, by increasing start
+        children.clear();
+        for (size_t c = j + 1; c < partial.size(); c++) {
+            if (!nested(partial[c], p))
+                continue;
+            bool direct = true;
+            for (size_t k : children)
+                if (nested(partial[c], partial[k]))
+                    direct = false;
+            if (direct)
+                children.push_back(c);
         }
-        pallas_assert_inferior_equal(s.timestamps->at(end_index), end);
-#endif
-        std::tuple<Token, std::string> sequence_token_name = std::tuple<Token, std::string>(s.id, s.guessName(this));
-        // Both of these indexes may be bordering the start/end timestamps
-        // We only call computeDurationBetween for whole durations.
-        if (start_index + 1 < end_index) {
-            output[sequence_token_name] = s.exclusive_durations->computeDurationBetween(start_index + 1, end_index);
+        // Subtract the time covered by these children, and by the occurrences within the gaps between them
+        pallas_duration_t covered = 0;
+        pallas_timestamp_t gap_start = lo;
+        auto add_gap = [&](pallas_timestamp_t gap_end) {
+            if (gap_start < gap_end)
+                for (auto* s : blocks)
+                    covered += containedExclusiveDuration(s, gap_start, gap_end);
+        };
+        for (size_t c : children) {
+            pallas_timestamp_t child_lo = std::max(start, partial[c].ts);
+            pallas_timestamp_t child_hi = std::min(end, partial[c].te);
+            add_gap(child_lo);
+            covered += child_hi - child_lo;
+            gap_start = child_hi;
         }
-        // Then the starting and ending occurrences: when they straddle start or end,
-        // partialExclusiveDuration() computes the part of their exclusive time within [start, end].
-        // Starting event:
-        pallas_timestamp_t start_event_start = s.timestamps->at(start_index);
-        pallas_duration_t start_event_duration = s.durations->at(start_index);
-        pallas_timestamp_t start_event_end = start_event_start + start_event_duration;
-        // Check if the starting event is actually in the bounds
-        if (start < start_event_end && start_event_start < end) {
-            if (start <= start_event_start && start_event_end <= end) {
-                // Trivial case where it's entirely contained in [start, end]
-                output[sequence_token_name] += s.exclusive_durations->at(start_index);
-            } else {
-                output[sequence_token_name] += partialExclusiveDuration(this, &s, start_index, start, end);
-            }
-        }
-        // Ending event
-        if (end_index != start_index) {
-            // Don't count it twice
-            pallas_timestamp_t end_event_start = s.timestamps->at(end_index);
-            pallas_duration_t end_event_duration = s.durations->at(end_index);
-            pallas_timestamp_t end_event_end = end_event_start + end_event_duration;
-            if (start < end_event_end && end_event_start < end) {
-                if (start <= end_event_start && end_event_end <= end) {
-                    // Trivial case where it's entirely contained in [start, end]
-                    output[sequence_token_name] += s.exclusive_durations->at(end_index);
-                } else {
-                    output[sequence_token_name] += partialExclusiveDuration(this, &s, end_index, start, end);
-                }
-            }
-        }
+        add_gap(hi);
+        auto key = std::tuple<Token, std::string>(p.sequence->id, p.sequence->guessName(this));
+        output[key] += covered < hi - lo ? hi - lo - covered : 0;
     }
     return output;
 }
@@ -990,7 +869,6 @@ Thread::Thread() {
 
 Thread::~Thread() {
     pallas_log(DebugLevel::Debug, "Deleting Thread %d\n", id);
-    grammar_caches.erase(this);
     for (size_t i = 0; i < nb_allocated_events; i++) {
         events[i].cleanEvent();
     }
