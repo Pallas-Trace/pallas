@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <iostream>
-#include <mutex>
 #include <unordered_map>
 #include <set>
 #include <sstream>
@@ -791,12 +790,10 @@ static const std::set<Token>& descendantBlocks(ThreadGrammarCache& cache, Token 
 }
 
 /** Per-thread grammar caches. An entry is removed when its thread is destroyed (see Thread::~Thread). */
-static std::mutex grammar_caches_mutex;
 static std::unordered_map<const Thread*, ThreadGrammarCache> grammar_caches;
 
 /** Direct children of `s`, split between children to sum and children to merge (cached per thread). */
 static const ChildInfo& childInfo(const Thread* thread, Sequence* s) {
-    std::lock_guard<std::mutex> lock(grammar_caches_mutex);
     auto& cache = grammar_caches[thread];
     if (cache.thread != thread || cache.nb_sequences != thread->nb_sequences) {
         cache = ThreadGrammarCache();  // New (or reallocated) thread
@@ -993,10 +990,7 @@ Thread::Thread() {
 
 Thread::~Thread() {
     pallas_log(DebugLevel::Debug, "Deleting Thread %d\n", id);
-    {
-        std::lock_guard<std::mutex> lock(grammar_caches_mutex);
-        grammar_caches.erase(this);
-    }
+    grammar_caches.erase(this);
     for (size_t i = 0; i < nb_allocated_events; i++) {
         events[i].cleanEvent();
     }
