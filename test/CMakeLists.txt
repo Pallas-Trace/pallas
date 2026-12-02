@@ -136,6 +136,9 @@ add_test(NAME sequence_duration COMMAND sequence_duration)
 add_executable(test_vector test_vector.cpp)
 add_test(NAME test_vector COMMAND test_vector 100)
 
+add_executable(test_subarray_cache test_subarray_cache.cpp)
+add_test(NAME test_subarray_cache COMMAND test_subarray_cache)
+
 add_executable(test_hash test_hash.cpp)
 #add_test(NAME test_hash COMMAND test_hash)
 

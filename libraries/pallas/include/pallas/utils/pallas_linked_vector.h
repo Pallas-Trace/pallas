@@ -15,8 +15,8 @@
 #ifdef __cplusplus
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
-#include <set>
 
 
 #include "pallas/utils/pallas_parameter_handler.h"
@@ -111,16 +111,13 @@ private:
     /**
      * A fixed-sized array functioning as a node in a linked array list.
      */
-    class SubArray {
+    class SubArray : public CacheNode {
        public:
         /** Number of elements stored in the vector. */
         size_t size = 0;
 
         /** Number of elements this vector has allocated. */
         size_t allocated = DEFAULT_VECTOR_SIZE;
-
-        /** Array of elements. Currently only used on uint64_t */
-        uint64_t* array = nullptr;
 
         /** Next SubArray in the Vector. nullptr if last. */
         SubArray* next = nullptr;
@@ -189,9 +186,6 @@ private:
         SubArray(FILE* file, SubArray* previous = nullptr);
     };
 
-    /** Set of loaded subarrays indexes. */
-    std::set<SubArray*> loaded_subarrays;
-
     /** First array list in the linked array list structure.*/
     SubArray* first;
     /** Last array list in the linked array list structure.*/
@@ -201,9 +195,13 @@ private:
      * Loads the timestamps from filePath.
      */
     void load_data(SubArray* sub);
+    /** Loads the data of `sub` if it was offloaded, evicting other SubArrays if needed.
+     * If it is loaded, records the access in the cache. */
+    void ensure_loaded(SubArray* sub);
 
    public:
-    /** Loads all the subvectors. */
+    /** Loads all the subvectors and pins them in memory: they are not managed by the cache (never evicted)
+     * until free_data() is called. */
     void load_all_data();
     /** Returns the index of the first value <= ts. If all values > ts, returns 0. */
     size_t getFirstOccurrenceBefore(pallas_timestamp_t ts);
@@ -315,16 +313,13 @@ class LinkedDurationVector {
     /**
      * A fixed-sized array functioning as a node in a linked array list.
      */
-    class SubArray {
+    class SubArray : public CacheNode {
        public:
         /** Number of elements stored in the vector. */
         size_t size = 0;
 
         /** Number of elements this vector has allocated. */
         size_t allocated = DEFAULT_VECTOR_SIZE;
-
-        /** Array of elements. Currently only used on uint64_t */
-        uint64_t* array = nullptr;
 
         /** Next SubArray in the Vector. nullptr if last. */
         SubArray* next = nullptr;
@@ -409,9 +404,6 @@ class LinkedDurationVector {
          */
         SubArray(FILE* file, SubArray* previous = nullptr);
     };
-    /** Set of loaded subarrays indexes. */
-    std::set<SubArray*> loaded_subarrays;
-
     /** First array list in the linked array list structure.*/
     SubArray* first;
     /** Last array list in the linked array list structure.*/
@@ -421,7 +413,8 @@ class LinkedDurationVector {
      * Loads the durations from filePath.
      */
     void load_data(SubArray* sub);
-    /** Loads the data of `sub` if it was offloaded, evicting other SubArrays if needed. */
+    /** Loads the data of `sub` if it was offloaded, evicting other SubArrays if needed.
+     * If it is loaded, records the access in the cache. */
     void ensure_loaded(SubArray* sub);
     /**
      * Updates the min/max/mean.
@@ -429,9 +422,8 @@ class LinkedDurationVector {
     void update_statistics();
 
    public:
-    /**
-     * Loads all the subvectors.
-     */
+    /** Loads all the subvectors and pins them in memory: they are not managed by the cache (never evicted)
+     * until free_data() is called. */
     void load_all_data();
     /** Replace the sum (being stored in the mean) by the actual mean. */
     void final_update_mean();

@@ -10,8 +10,10 @@
 #ifdef __cplusplus
 #include <cstddef>
 #include <cstdint>
-#include <deque>
+#include <cstdio>
 #include <string>
+
+#include "pallas/utils/pallas_subarray_cache.h"
 
 #ifdef WITH_SZ
 #undef SZ
@@ -144,6 +146,16 @@ std::string toString(TimestampStorage alg);
  */
 TimestampStorage timestampStorageFromString(const std::string& str);
 
+/** Default amount of memory used by the timestamps / durations loaded from a trace: 1 GiB. */
+const size_t maxMemoryDefault = 1ull * 1024 * 1024 * 1024;
+
+/**
+ * Parses an amount of memory: a number of bytes, optionally followed by a unit
+ * (K, M, G or T, powers of 1024, case-insensitive, optionally followed by "B" or "iB"). Example: "512M", "8GiB".
+ * @return The amount of bytes, or UINT64_MAX if the string is not valid.
+ */
+uint64_t parseMemorySize(const std::string& str);
+
 /**
  * A simple data class that contains information on different parameters.
  */
@@ -162,16 +174,26 @@ class ParameterHandler {
 
     /** Timestamp storage method. */
     TimestampStorage timestampStorage{TimestampStorageDefault};
-    /** Amount of durations loaded in memory, in bytes. */
-    size_t loaded_durations_size = 0;
-    /** Max amount of memory taken by timestamps / durations. */
-    size_t max_memory_durations = sizeof(size_t) * 1024 * 1024;
-    /** Least recently loaded queue for the durations and timestamps subvectors. */
-    std::deque<void*> subvector_queue;
+    /** Cache of the timestamps / durations loaded from the trace.
+     * Its budget is getMaxMemory(): use setMaxMemory() to change it. */
+    SubArrayCache cache{maxMemoryDefault};
     /** Does the stats of the vectors need to be computed ?. */
     bool does_stats_need_compute = true;
 
    public:
+    /** Getter for the max amount of memory used by the timestamps / durations loaded from the trace.
+     * @returns The budget of #cache, in bytes. */
+    [[nodiscard]] size_t getMaxMemory() const;
+    /** Sets the max amount of memory used by the timestamps / durations loaded from the trace.
+     * Evicts loaded data if more than `bytes` are currently loaded.
+     * This is a runtime setting: it is not stored in the trace.
+     * @param bytes New budget, in bytes. */
+    void setMaxMemory(size_t bytes);
+    /** Applies the runtime settings (currently: maxMemory) from the environment (PALLAS_MAX_MEMORY)
+     * or from the configuration file (PALLAS_CONFIG_PATH, or the default one).
+     * Called by the constructors; reading a trace calls it after loading the parameters stored in the trace. */
+    void loadRuntimeConfig();
+
     /** Getter for #maxLoopLength. Error if you're not supposed to have a maximum loop length.
      * @returns Value of #maxLoopLength. */
     [[nodiscard]] size_t getMaxLoopLength() const;

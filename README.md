@@ -136,6 +136,8 @@ Here are the configuration options with specific values:
 Here are the configuration options with number values:
 - `zstdCompressionLevel`: Specifies the compression level used by ZSTD. Integer.
 - `maxLoopLength`: Specifies the maximum loop length, if using a truncated loop finding algorithm. Integer.
+- `maxMemory`: Specifies the maximum amount of memory used by the performance data loaded when reading a
+  trace (1 GiB by default). A number of bytes, optionally followed by a unit: `K`, `M`, `G` or `T`.
 
 ## Contributing
 

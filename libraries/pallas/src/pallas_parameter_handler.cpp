@@ -3,6 +3,7 @@
  * See LICENSE in top-level directory.
  */
 
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -122,6 +123,59 @@ TimestampStorage timestampStorageFromString(const std::string& str) {
   return TimestampStorage::Invalid;
 }
 
+uint64_t parseMemorySize(const std::string& str) {
+  size_t pos = 0;
+  uint64_t value;
+  try {
+    value = std::stoull(str, &pos);
+  } catch (std::exception& e) {
+    return UINT64_MAX;
+  }
+  std::string unit = str.substr(pos);
+  // Accept "8G", "8 G", "8GB", "8GiB", "8g"...
+  unit.erase(0, unit.find_first_not_of(' '));
+  for (auto& c : unit)
+    c = static_cast<char>(toupper(c));
+  if (unit.size() > 1 && unit.substr(1) != "B" && unit.substr(1) != "IB")
+    return UINT64_MAX;
+  int shift = 0;
+  switch (unit.empty() ? 'B' : unit[0]) {
+  case 'B':
+    if (unit.size() > 1)
+      return UINT64_MAX;
+    shift = 0;
+    break;
+  case 'K':
+    shift = 10;
+    break;
+  case 'M':
+    shift = 20;
+    break;
+  case 'G':
+    shift = 30;
+    break;
+  case 'T':
+    shift = 40;
+    break;
+  default:
+    return UINT64_MAX;
+  }
+  if (shift > 0 && value > (UINT64_MAX >> shift))
+    return UINT64_MAX;
+  return value << shift;
+}
+
+/** Returns the amount of memory given by the environment variable `envName`, or UINT64_MAX. */
+static uint64_t loadMemorySizeFromEnv(const std::string& envName) {
+  std::string value = loadStringFromEnv(envName);
+  if (value.empty())
+    return UINT64_MAX;
+  uint64_t bytes = parseMemorySize(value);
+  if (bytes == UINT64_MAX)
+    pallas_warn("Invalid memory size in %s: %s\n", envName.c_str(), value.c_str());
+  return bytes;
+}
+
 /** Simple class to handle the parsing of the configuration file. */
 class ConfigFile {
   std::map<std::string, std::string> config;
@@ -219,6 +273,19 @@ class ConfigFile {
     return ret;
   }
 
+  /** Returns the max amount of memory for the loaded timestamps / durations, or UINT64_MAX if it isn't set.
+   * The environment variable PALLAS_MAX_MEMORY has priority over the configuration file. */
+  uint64_t loadMaxMemory() {
+    uint64_t value = loadMemorySizeFromEnv("PALLAS_MAX_MEMORY");
+    if (value == UINT64_MAX && config.find("maxMemory") != config.end()) {
+      // Optional key: no warning if it is missing
+      value = parseMemorySize(config["maxMemory"]);
+      if (value == UINT64_MAX)
+        pallas_warn("Invalid memory size in config: maxMemory=%s\n", config["maxMemory"].c_str());
+    }
+    return value;
+  }
+
   explicit ConfigFile(const std::string& configPath) {
     std::ifstream configFile(configPath);
     if (configFile.is_open()) {
@@ -235,6 +302,31 @@ class ConfigFile {
 
 const char* defaultConfigFile = PALLAS_CONFIG_PATH;
 
+/**
+ * Returns the path of the configuration file: PALLAS_CONFIG_PATH if it can be read, otherwise the default one.
+ * Returns an empty string if there is none.
+ * @param verbose Log which file is used, and warn about the missing ones.
+ */
+static std::string findConfigPath(bool verbose) {
+  if (const char* givenConfigFile = getenv("PALLAS_CONFIG_PATH"); givenConfigFile) {
+    if (verbose)
+      pallas_log(DebugLevel::Debug, "Loading configuration file from %s\n", givenConfigFile);
+    std::ifstream configFile(givenConfigFile);
+    if (configFile.good())
+      return givenConfigFile;
+    if (verbose)
+      pallas_warn("Provided config file didn't exist, or couldn't be read: %s.\n", givenConfigFile);
+  }
+  if (verbose)
+    pallas_log(DebugLevel::Debug, "No config file provided, using default: %s\n", defaultConfigFile);
+  std::ifstream configFile(defaultConfigFile);
+  if (configFile.good())
+    return defaultConfigFile;
+  if (verbose)
+    pallas_warn("No config file found at default install path ! Check your installation.\n");
+  return "";
+}
+
 ParameterHandler::ParameterHandler(const std::string& stringConfig) {
   ConfigFile config(stringConfig);
   compressionAlgorithm = config.loadCompressionAlgorithmConfig();
@@ -243,44 +335,47 @@ ParameterHandler::ParameterHandler(const std::string& stringConfig) {
   maxLoopLength = config.loadMaxLoopLength();
   zstdCompressionLevel = config.loadZSTDCompressionLevel();
   timestampStorage = config.loadTimestampStorageConfig();
+  if (uint64_t maxMemory = config.loadMaxMemory(); maxMemory != UINT64_MAX)
+    setMaxMemory(maxMemory);
 
   pallas_log(DebugLevel::Normal, "%s\n", to_string().c_str());
 }
 
 ParameterHandler::ParameterHandler() {
-  std::string configPath;
-  bool useDefault = false;
-  if (const char* givenConfigFile = getenv("PALLAS_CONFIG_PATH"); givenConfigFile) {
-    pallas_log(DebugLevel::Debug, "Loading configuration file from %s\n", givenConfigFile);
-
-    std::ifstream configFile(givenConfigFile);
-    if (!configFile.good()) {
-      pallas_warn("Provided config file didn't exist, or couldn't be read: %s.\n", givenConfigFile);
-      useDefault = true;
-    }
-    configPath = givenConfigFile;
-  } else {
-    useDefault = true;
-  }
-  if (useDefault) {
-    pallas_log(DebugLevel::Debug, "No config file provided, using default: %s\n", defaultConfigFile);
-    std::ifstream configFile(defaultConfigFile);
-    if (!configFile.good()) {
-      pallas_warn("No config file found at default install path ! Check your installation.\n");
-      return;
-    }
-    configPath = defaultConfigFile;
+  std::string configPath = findConfigPath(true);
+  ConfigFile config(configPath);  // Empty if there is no config file: only the environment is used
+  if (configPath.empty()) {
+    // Keep the defaults for the trace parameters, but still apply the runtime settings
+    if (uint64_t maxMemory = config.loadMaxMemory(); maxMemory != UINT64_MAX)
+      setMaxMemory(maxMemory);
+    return;
   }
 
-  ConfigFile config(configPath);
   compressionAlgorithm = config.loadCompressionAlgorithmConfig();
   encodingAlgorithm = config.loadEncodingAlgorithmConfig();
   loopFindingAlgorithm = config.loadLoopFindingAlgorithmConfig();
   maxLoopLength = config.loadMaxLoopLength();
   zstdCompressionLevel = config.loadZSTDCompressionLevel();
   timestampStorage = config.loadTimestampStorageConfig();
+  if (uint64_t maxMemory = config.loadMaxMemory(); maxMemory != UINT64_MAX)
+    setMaxMemory(maxMemory);
 
   pallas_log(DebugLevel::Debug, "%s\n", to_string().c_str());
+}
+
+void ParameterHandler::loadRuntimeConfig() {
+  ConfigFile config(findConfigPath(false));
+  if (uint64_t maxMemory = config.loadMaxMemory(); maxMemory != UINT64_MAX)
+    setMaxMemory(maxMemory);
+}
+
+size_t ParameterHandler::getMaxMemory() const {
+  return cache.getMaxBytes();
+}
+
+void ParameterHandler::setMaxMemory(size_t bytes) {
+  pallas_log(DebugLevel::Debug, "Max memory for the loaded timestamps / durations: %zu bytes\n", bytes);
+  cache.setMaxBytes(bytes);
 }
 
 size_t ParameterHandler::getMaxLoopLength() const {
@@ -317,6 +412,7 @@ std::string ParameterHandler::to_string() const {
   stream << "maxLoopLength=" << maxLoopLength << "\n";
   stream << "zstdCompressionLevel=" << zstdCompressionLevel << "\n";
   stream << "timestampStorage=" << toString(timestampStorage) << "\n";
+  stream << "maxMemory=" << getMaxMemory() << "\n";
   return stream.str();
 }
 
