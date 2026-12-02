@@ -249,7 +249,6 @@ size_t LinkedVector::getFirstOccurrenceBefore(pallas_timestamp_t ts) {
     if (back() < ts) {
         return size - 1;
     }
-    // TODO Infinite loop on ft.C.64 with 30 slices
     auto current_subarray = first;
     // First, we find the correct subarray
     while (current_subarray->last_value < ts) {
@@ -267,25 +266,10 @@ size_t LinkedVector::getFirstOccurrenceBefore(pallas_timestamp_t ts) {
         return 0;
     }
     ensure_loaded(current_subarray);
-    // Then we do a dichotomy.
-    size_t start = 0;
-    size_t end = current_subarray->size - 1;
-
-    while (start < end) {
-        size_t middle = (start + end ) / 2;
-        if (current_subarray->array[middle] <= ts && current_subarray->array[middle + 1] > ts) {
-            return current_subarray->starting_index + middle;
-        }
-        if (current_subarray->array[middle] < ts) {
-            if (start == middle) {
-                return end;
-            }
-            start = middle;
-        } else {
-            end = middle;
-        }
-    }
-    pallas_error("This shouldn't have happened: Out of the Loop\n");
+    // Then we do a dichotomy: last element <= ts (there is one, since first_value <= ts)
+    const uint64_t* array = current_subarray->array;
+    size_t local_index = std::upper_bound(array, &array[current_subarray->size], ts) - array - 1;
+    return current_subarray->starting_index + local_index;
 }
 
 pallas_duration_t LinkedDurationVector::computeDurationBetween(size_t start_index, size_t end_index) {
