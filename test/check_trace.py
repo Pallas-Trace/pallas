@@ -25,7 +25,7 @@ def read_trace_pallas(filename):
                 dataset["Duration"]=np.array(seq.durations)
                 dataset["Finish"]=dataset["Start"]+dataset["Duration"]
                 dataset["Thread"]=trace.locations[thread.id].name
-                dataset["Function"]=seq.guessName(thread)
+                dataset["Function"]=seq.name()
                 dataframes_list.append(dataset)
 
     df=pd.concat(dataframes_list, axis=0, ignore_index=True) 

@@ -67,7 +67,7 @@ def print_thread(thread: pallas.Thread):
 ```
 main_thread = trace.archives[0].threads[0]
 for s in main_thread.sequences:
-    print(f"{s.id}\t{s.guessName()}\t{s.min_duration / 1e9}\t{s.max_duration/1e9}\t{s.mean_duration/1e9}\t{s.n_iterations}")
+    print(f"{s.id}\t{s.name()}\t{s.min_duration / 1e9}\t{s.max_duration/1e9}\t{s.mean_duration/1e9}\t{s.n_iterations}")
 ```
 
 Expected result:

@@ -172,7 +172,7 @@ PYBIND11_MODULE(_core, m) {
             .def("contains", [](const PySequence &self, const pallas::Token &other) {
                 return doesSequenceContains(self, other);
             })
-            .def("guessName", [](const PySequence &self) { return self.self->guessName(self.thread); })
+            .def("name", [](const PySequence &self) { return self.self->guessName(self.thread); })
             .def("__repr__", [](const PySequence &self) {
                 return "<pallas_python.Sequence " + std::to_string(self.self->id.id) + ">";
             });
@@ -197,8 +197,8 @@ PYBIND11_MODULE(_core, m) {
             .def_property_readonly("timestamps", [](const PyEvent &self) {
                 return PyLinkedVector{self.self->timestamps, nullptr};
             })
-            .def("guessName", [](const PyEvent &self) { return self.thread->getEventString(&self.self->data); })
-            .def("getAttributes", get_attributes)
+            .def("name", [](const PyEvent &self) { return self.thread->getEventString(&self.self->data); })
+            .def("get_attributes", get_attributes)
             .def("__repr__", [](const PyEvent &self) {
                 return "<pallas_python.Event " + std::to_string(self.self->id) + ">";
             });
@@ -224,9 +224,9 @@ PYBIND11_MODULE(_core, m) {
             .def("__repr__", [](const pallas::Thread &self) {
                 return "<pallas_python.Thread " + std::to_string(self.id) + ">";
             })
-            .def("getSnapshotView", &pallas::Thread::getSnapshotView)
-            .def("getSnapshotViewByName", &pallas::Thread::getSnapshotViewByName)
-            .def("getSnapshotViewFast", &pallas::Thread::getSnapshotViewFast)
+            .def("get_window_view", &pallas::Thread::getSnapshotView)
+            .def("get_window_view_by_name", &pallas::Thread::getSnapshotViewByName)
+            .def("get_window_view_fast", &pallas::Thread::getSnapshotViewFast)
             .def("__iter__", [](const pallas::Thread &self) {
                 return new PyThreadIterator{
                     new pallas::ThreadReader(self.archive, self.id, PALLAS_READ_FLAG_UNROLL_ALL),
@@ -283,24 +283,24 @@ PYBIND11_MODULE(_core, m) {
 
     py::class_<pallas::ThreadReader>(m, "ThreadReader", "A helper structure to read a thread")
             .def_property_readonly("callstack", &thread_reader_get_callstack)
-            .def("moveToNextToken", [](pallas::ThreadReader &self, bool enter_sequence = true, bool enter_loop = true) {
+            .def("move_to_next_token", [](pallas::ThreadReader &self, bool enter_sequence = true, bool enter_loop = true) {
                 int flags = get_read_flags_from_bools(enter_sequence, enter_loop);
                 self.moveToNextToken(flags);
             })
-            .def("pollCurToken", [](pallas::ThreadReader &self) {
+            .def("poll_cur_token", [](pallas::ThreadReader &self) {
                 return makePyObjectFromToken(self.pollCurToken(), self);
             })
-            .def("enterIfStartOfBlock",
+            .def("enter_if_start_of_block",
                  [](pallas::ThreadReader &self, bool enter_sequence = true, bool enter_loop = true) {
                      int flags = get_read_flags_from_bools(enter_sequence, enter_loop);
                      return self.enterIfStartOfBlock(flags);
                  })
-            .def("exitIfEndOfBlock", [](pallas::ThreadReader &self, bool exit_sequence = true, bool exit_loop = true) {
+            .def("exit_if_end_of_block", [](pallas::ThreadReader &self, bool exit_sequence = true, bool exit_loop = true) {
                 int flags = get_read_flags_from_bools(exit_sequence, exit_loop);
                 return self.exitIfEndOfBlock(flags);
             })
-            .def("isEndOfCurrentBlock", &pallas::ThreadReader::isEndOfCurrentBlock)
-            .def("isEndOfTrace", &pallas::ThreadReader::isEndOfTrace);
+            .def("is_end_of_current_block", &pallas::ThreadReader::isEndOfCurrentBlock)
+            .def("is_end_of_trace", &pallas::ThreadReader::isEndOfTrace);
 
     py::class_<PyLocationGroup>(m, "LocationGroup", "A group of Pallas locations. Usually means a process.")
             .def_readonly("id", &PyLocationGroup::id)
