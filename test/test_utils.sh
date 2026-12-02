@@ -146,7 +146,7 @@ function trace_get_nb_event_of_type {
     event_type=$2
 
     "$PALLAS_PRINT_PATH" "$trace_filename" 2>/dev/null |
-      grep -E "^[[:space:]]+[[:digit:]]" |
+      grep -E "^[[:space:]]*[[:digit:]]" |
       awk '{$1=""; $2=""}1' |
       grep -E -c "^[[:space:]]+$event_type"
 }
@@ -156,7 +156,7 @@ function trace_get_nb_function {
     function_name=$2
 
     "$PALLAS_PRINT_PATH" "$trace_filename" 2>/dev/null |
-      grep -E "^[[:space:]]+[[:digit:]]" |
+      grep -E "^[[:space:]]*[[:digit:]]" |
       awk '{$1=""; $2=""}1' |
       grep -E -c "$function_name"
 }
