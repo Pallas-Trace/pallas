@@ -4,16 +4,16 @@
  * See LICENSE in top-level directory.
  */
 #include "pallas_python.h"
-#include "pallas/pallas.h"
-#include "pallas/pallas_archive.h"
-#include "pallas/pallas_read.h"
+#include <pallas/pallas.h>
+#include <pallas/pallas_archive.h>
+#include <pallas/pallas_read.h>
+#include <pybind11/cast.h>
+#include <pybind11/detail/common.h>
+#include <pybind11/numpy.h>
 #include "python_tokens.h"
 #include "python_read.h"
 #include "python_analysis.h"
 #include "python_quanta.h"
-#include <pybind11/cast.h>
-#include <pybind11/detail/common.h>
-#include <pybind11/numpy.h>
 
 namespace py = pybind11;
 

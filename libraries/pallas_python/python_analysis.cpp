@@ -6,8 +6,8 @@
 #include <regex>
 
 #include "pallas_python.h"
-#include "pallas_read.h"
-#include "utils/pallas_log.h"
+#include <pallas/pallas_read.h>
+#include <pallas/utils/pallas_log.h>
 
 extern py::module pandas;
 

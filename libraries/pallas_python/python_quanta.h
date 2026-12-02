@@ -14,7 +14,7 @@
 
 #include <pallas/pallas.h>
 #include <pallas/pallas_archive.h>
-#include "pallas/utils/pallas_timestamp.h"
+#include <pallas/utils/pallas_timestamp.h>
 
 namespace py = pybind11;
 
