@@ -958,63 +958,14 @@ std::map<std::tuple<Token, std::string>, pallas_duration_t> Thread::getSnapshotV
 }
 
 std::map<std::string, pallas_duration_t> Thread::getSnapshotViewByName(pallas_timestamp_t start, pallas_timestamp_t end) const {
-    // This code is the exact same as Thread::getSnapshotView
-    // Any modifications / fix to this should also be done to the former.
+    auto temp_map = getSnapshotView(start, end);
     auto output = std::map<std::string, pallas_duration_t>();
-    for (size_t i = 1; i < nb_sequences; i++) {
-        auto& s = sequences[i];
-        if (s.type != SEQUENCE_BLOCK)
-            continue;
-
-        if (end < s.timestamps->front() || s.timestamps->back() + s.durations->back() < start) {
-            continue;
-        }
-        std::string sequence_name = s.guessName(this);
-        size_t start_index = s.timestamps->getFirstOccurrenceBefore(start);
-        size_t end_index = s.timestamps->getFirstOccurrenceBefore(end);
-#ifdef DEBUG
-        if (s.timestamps->front() <= start) {
-            pallas_assert_inferior_equal(s.timestamps->at(start_index), start);
-            if (start_index + 1 < s.timestamps->size) {
-                pallas_assert_inferior_equal(start, s.timestamps->at(start_index + 1));
-            }
-        }
-        pallas_assert_inferior_equal(s.timestamps->at(end_index), end);
-#endif
-        // Both of these indexes may be bordering the start/end timestamps
-        // We only call computeDurationBetween for whole durations.
-        if (start_index + 1 < end_index) {
-            output[sequence_name] = s.exclusive_durations->computeDurationBetween(start_index + 1, end_index);
-        }
-        // Then the starting and ending occurrences: when they straddle start or end,
-        // partialExclusiveDuration() computes the part of their exclusive time within [start, end].
-        // Starting event:
-        pallas_timestamp_t start_event_start = s.timestamps->at(start_index);
-        pallas_duration_t start_event_duration = s.durations->at(start_index);
-        pallas_timestamp_t start_event_end = start_event_start + start_event_duration;
-        // Check if the starting event is actually in the bounds
-        if (start < start_event_end && start_event_start < end) {
-            if (start <= start_event_start && start_event_end <= end) {
-                // Trivial case where it's entirely contained in [start, end]
-                output[sequence_name] += s.exclusive_durations->at(start_index);
-            } else {
-                output[sequence_name] += partialExclusiveDuration(this, &s, start_index, start, end);
-            }
-        }
-        // Ending event
-        if (end_index != start_index) {
-            // Don't count it twice
-            pallas_timestamp_t end_event_start = s.timestamps->at(end_index);
-            pallas_duration_t end_event_duration = s.durations->at(end_index);
-            pallas_timestamp_t end_event_end = end_event_start + end_event_duration;
-            if (start < end_event_end && end_event_start < end) {
-                if (start <= end_event_start && end_event_end <= end) {
-                    // Trivial case where it's entirely contained in [start, end]
-                    output[sequence_name] += s.exclusive_durations->at(end_index);
-                } else {
-                    output[sequence_name] += partialExclusiveDuration(this, &s, end_index, start, end);
-                }
-            }
+    for (auto& [token_name, duration] : temp_map) {
+        auto& name = std::get<std::string>(token_name);
+        if (output.contains(name)) {
+            output[name] += duration;
+        } else {
+            output[name] = duration;
         }
     }
     return output;
