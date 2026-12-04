@@ -30,8 +30,13 @@ void pallas_event_pop_data(const EventData *e, void *data, size_t data_size, con
         *cursor = &e->event_data[0];
     }
 
-    memcpy(data, *cursor, data_size);
-    *cursor += data_size;
+    if ((size_t) *cursor - (size_t) e + data_size <= e->event_size ) {
+        memcpy(data, *cursor, data_size);
+        *cursor += data_size;
+    } else {
+        memset(data, 0, data_size);
+        pallas_warn("Trying to pop data that doesn't exist.\n");
+    }
 }
 
 void pallas_record_generic(ThreadWriter *thread_writer,
@@ -628,9 +633,11 @@ void pallas_read_omp_acquire_lock(const EventData *data,
 }
 
 
+
 void pallas_record_thread_acquire_lock(ThreadWriter *thread_writer,
                                        AttributeList *attribute_list,
                                        pallas_timestamp_t time,
+                                       enum Paradigm paradigm,
                                        uint32_t lockID,
                                        uint32_t acquisitionOrder) {
     if (pallas_recursion_shield)
@@ -639,22 +646,25 @@ void pallas_record_thread_acquire_lock(ThreadWriter *thread_writer,
     EventData e;
     init_event(&e, PALLAS_EVENT_THREAD_ACQUIRE_LOCK);
     push_data(&e, &lockID, sizeof(lockID));
+    push_data(&e, &paradigm, sizeof(paradigm));
     //push_data(&e, &acquisitionOrder, sizeof(acquisitionOrder));
     TokenId e_id = thread_writer->getEventId(&e);
-    // TODO We are currently discarding the "OTF2 PARADIGM" argument from OTF2
-    //      And I'm not sure this is a good idea.
     thread_writer->storeEvent(PALLAS_SINGLETON, e_id, time, attribute_list);
     pallas_recursion_shield--;
 }
 
 void pallas_read_thread_acquire_lock(const EventData *data,
                                      AttributeList **attribute_list,
+                                     enum Paradigm *paradigm,
                                      uint32_t *lockID,
                                      uint32_t *acquisitionOrder) {
     PALLAS_READ_PROLOG(PALLAS_EVENT_THREAD_ACQUIRE_LOCK);
     if (attribute_list) *attribute_list = NULL;
 
+
     if (lockID) pallas_event_pop_data(data, lockID, sizeof(*lockID), &cursor);
+    if (paradigm) pallas_event_pop_data(data, paradigm, sizeof(*paradigm), &cursor);
+
     if (acquisitionOrder) *acquisitionOrder = 0;
 }
 
@@ -662,6 +672,7 @@ void pallas_read_thread_acquire_lock(const EventData *data,
 void pallas_record_thread_release_lock(ThreadWriter *thread_writer,
                                        AttributeList *attribute_list,
                                        pallas_timestamp_t time,
+                                       enum Paradigm paradigm,
                                        uint32_t lockID,
                                        uint32_t acquisitionOrder) {
     if (pallas_recursion_shield)
@@ -670,6 +681,8 @@ void pallas_record_thread_release_lock(ThreadWriter *thread_writer,
     EventData e;
     init_event(&e, PALLAS_EVENT_THREAD_RELEASE_LOCK);
     push_data(&e, &lockID, sizeof(lockID));
+    /* Two locks of different paradigms may have the same ID. */
+    push_data(&e, &paradigm, sizeof(paradigm));
     //push_data(&e, &acquisitionOrder, sizeof(acquisitionOrder));
     TokenId e_id = thread_writer->getEventId(&e);
     thread_writer->storeEvent(PALLAS_SINGLETON, e_id, time, attribute_list);
@@ -678,12 +691,15 @@ void pallas_record_thread_release_lock(ThreadWriter *thread_writer,
 
 void pallas_read_thread_release_lock(const EventData *data,
                                      AttributeList **attribute_list,
+                                     enum Paradigm *paradigm,
                                      uint32_t *lockID,
                                      uint32_t *acquisitionOrder) {
     PALLAS_READ_PROLOG(PALLAS_EVENT_THREAD_RELEASE_LOCK);
     if (attribute_list) *attribute_list = NULL;
 
     if (lockID) pallas_event_pop_data(data, lockID, sizeof(*lockID), &cursor);
+    if (paradigm) pallas_event_pop_data(data, paradigm, sizeof(*paradigm), &cursor);
+
     if (acquisitionOrder) *acquisitionOrder = 0;
 }
 
