@@ -102,7 +102,6 @@ std::map<pallas::MetricRef, PyMetric> Trace_get_metrics(pallas::GlobalArchive& t
 
 py::dict threadGetMetrics(pallas::Thread& thread);
 
-py::list MetricValues_to_list(uint8_t nb_values, const pallas::MetricValue* values);
 
 py::list* Trace_get_archives(pallas::GlobalArchive& trace);
 

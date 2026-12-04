@@ -589,16 +589,17 @@ OTF2_ErrorCode OTF2_Reader_ReadGlobalEvent(OTF2_Reader *reader, OTF2_GlobalEvtRe
                     if (evtReader->callbacks.OTF2_GlobalEvtReaderCallback_ThreadAcquireLock_callback) {
                         
                         
+                        pallas::Paradigm paradigm;
                         uint32_t lockID;
                         uint32_t acquisitionOrder;
                         pallas_read_thread_acquire_lock(e.event, &attribute_list,
-                                                        &lockID, &acquisitionOrder);
+                                                        &paradigm, &lockID, &acquisitionOrder);
                         evtReader->callbacks.OTF2_GlobalEvtReaderCallback_ThreadAcquireLock_callback(
                             thread_reader->thread_trace->id,
                             time,
                             evtReader->user_data,
                             (OTF2_AttributeList*) attribute_list,
-                            OTF2_PARADIGM_UNKNOWN,
+                            (OTF2_Paradigm) paradigm,
                             lockID,
                             acquisitionOrder);
                     }
@@ -608,16 +609,17 @@ OTF2_ErrorCode OTF2_Reader_ReadGlobalEvent(OTF2_Reader *reader, OTF2_GlobalEvtRe
                     if (evtReader->callbacks.OTF2_GlobalEvtReaderCallback_ThreadReleaseLock_callback) {
                         
                         
+                        pallas::Paradigm paradigm;
                         uint32_t lockID;
                         uint32_t acquisitionOrder;
                         pallas_read_thread_release_lock(e.event, &attribute_list,
-                                                        &lockID, &acquisitionOrder);
+                                                        &paradigm, &lockID, &acquisitionOrder);
                         evtReader->callbacks.OTF2_GlobalEvtReaderCallback_ThreadReleaseLock_callback(
                             thread_reader->thread_trace->id,
                             time,
                             evtReader->user_data,
                             (OTF2_AttributeList*) attribute_list,
-                            OTF2_PARADIGM_UNKNOWN,
+                            (OTF2_Paradigm) paradigm,
                             lockID,
                             acquisitionOrder);
                     }

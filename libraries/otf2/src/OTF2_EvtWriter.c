@@ -482,7 +482,7 @@ OTF2_ErrorCode OTF2_EvtWriter_ThreadAcquireLock(OTF2_EvtWriter *writer,
             break;
         }
         default: {
-            pallas_record_thread_acquire_lock(writer->thread_writer, attributeList, time, lockID, acquisitionOrder);
+            pallas_record_thread_acquire_lock(writer->thread_writer, attributeList, time, otf2_to_pallas_paradigm(model), lockID, acquisitionOrder);
         }
     }
     return OTF2_SUCCESS;
@@ -500,7 +500,7 @@ OTF2_ErrorCode OTF2_EvtWriter_ThreadReleaseLock(OTF2_EvtWriter *writer,
             break;
         }
         default: {
-            pallas_record_thread_release_lock(writer->thread_writer, attributeList, time, lockID, acquisitionOrder);
+            pallas_record_thread_release_lock(writer->thread_writer, attributeList, time, otf2_to_pallas_paradigm(model), lockID, acquisitionOrder);
         }
     }
     return OTF2_SUCCESS;

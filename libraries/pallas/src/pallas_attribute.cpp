@@ -18,7 +18,7 @@
 
 namespace pallas {
   /* std::format is not always available (eg g++12 does not support it), so let's implement it
-   * This is a very simple/naive implementation. It only supports %d, %c, %f, %s formats
+   * This is a very simple/naive implementation. It only supports %d, %u, %c, %f, %s formats
    */
   static std::string format(const char* fmt, ...) {
     va_list args;
@@ -26,9 +26,18 @@ namespace pallas {
     std::stringstream ostr;
 
     while (*fmt != '\0') {
+      if (*fmt != '%') {
+        ostr << *fmt;
+        ++fmt;
+        continue;
+      }
+      ++fmt;
       if (*fmt == 'd') {
 	int i = va_arg(args, int);
 	ostr << i;
+      } else if (*fmt == 'u') {
+	unsigned int u = va_arg(args, unsigned int);
+	ostr << u;
       } else if (*fmt == 'c') {
 	// note automatic conversion to integral type
 	int c = va_arg(args, int);
@@ -39,6 +48,12 @@ namespace pallas {
       } else if (*fmt == 's') {
 	const char* s = va_arg(args, const char*);
 	ostr << s;
+      } else if (*fmt == '%') {
+	ostr << '%';
+      } else if (*fmt == '\0') {
+	break;
+      } else {
+	ostr << '%' << *fmt;
       }
       ++fmt;
     }
@@ -357,7 +372,7 @@ std::string Thread::attributeToString(const struct AttributeData* attr) const {
     type = static_cast<AttributeType>(a->type);
   }
 
-  std::string s1= std::string(pallas::format("%s <%d>: ", attr_string, attr->ref));
+  std::string s1= std::string(pallas::format("%s <%u>: ", attr_string, attr->ref));
   return s1 + attributeValueToString(attr, type);
 }
 
@@ -384,17 +399,17 @@ void Thread::printAttributeList(const AttributeList* attribute_list) const {
   if (attribute_list == nullptr)
     return;
   auto attributes = getAttributes(attribute_list);
-  printf(" { ");
+  std::cout << " { ";
 
   bool first = true;
   for (const auto& attr : attributes) {
     if(!first) {
-      printf(", ");
+      std::cout << ", ";
     }
     first = false;
-    printAttribute(&attr);
+    std::cout << attributeToString(&attr);
   }
-  printf(" }");
+  std::cout << " }";
 }
 
 std::vector<AttributeData> Thread::getAttributes(const struct EventOccurrence *es) const {

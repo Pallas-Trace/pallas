@@ -41,11 +41,11 @@ extern void pallas_read_thread_fork(const EventData* data,AttributeList** attrib
 extern void pallas_record_thread_join(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time);
 extern void pallas_read_thread_join(const EventData* data,AttributeList** attribute_list);
 
-extern void pallas_record_thread_acquire_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, uint32_t lockID, uint32_t acquisitionOrder);
-extern void pallas_read_thread_acquire_lock(const EventData* data,AttributeList** attribute_list, uint32_t* lockID, uint32_t* acquisitionOrder);
+extern void pallas_record_thread_acquire_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, enum Paradigm paradigm, uint32_t lockID, uint32_t acquisitionOrder);
+extern void pallas_read_thread_acquire_lock(const EventData* data,AttributeList** attribute_list, enum Paradigm* paradigm, uint32_t* lockID, uint32_t* acquisitionOrder);
 
-extern void pallas_record_thread_release_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, uint32_t lockID, uint32_t acquisitionOrder);
-extern void pallas_read_thread_release_lock(const EventData* data,AttributeList** attribute_list, uint32_t* lockID, uint32_t* acquisitionOrder);
+extern void pallas_record_thread_release_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, enum Paradigm paradigm, uint32_t lockID, uint32_t acquisitionOrder);
+extern void pallas_read_thread_release_lock(const EventData* data,AttributeList** attribute_list, enum Paradigm* paradigm, uint32_t* lockID, uint32_t* acquisitionOrder);
 
 extern void pallas_record_mpi_send(ThreadWriter* thread_writer,
                                    AttributeList* attribute_list,
@@ -183,10 +183,20 @@ extern void pallas_record_metric(ThreadWriter *thread_writer,
 				 uint8_t numberOfMetrics,
 				 const MetricValue* metricValues);
 
+/** Read the definition of a METRIC event: the metric, and the number of values.
+ *  The values themselves are stored in the attribute list of each occurrence of the event:
+ *  use pallas_read_metric_occurrence to fetch them. */
 extern void pallas_read_metric(const EventData *data, struct AttributeList **attribute_list,
 			       MetricRef *metric,
-			       uint8_t *numberOfMetrics,
-			       MetricValue** metricValues);
+			       uint8_t *numberOfMetrics);
+
+/** Read one occurrence of a METRIC event. occurrence_attributes is the attribute list of the occurrence
+ *  (see EventOccurrence::attributes). The returned values should be freed with delete[]. */
+extern void pallas_read_metric_occurrence(const EventData *data,
+					  const struct AttributeList *occurrence_attributes,
+					  MetricRef *metric,
+					  uint8_t *numberOfMetrics,
+					  MetricValue** metricValues);
 
 extern void pallas_read_generic(const EventData* data,struct AttributeList** attribute_list, StringRef* event_name_ref);
 

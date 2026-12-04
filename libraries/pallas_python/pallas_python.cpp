@@ -208,11 +208,10 @@ PYBIND11_MODULE(_core, m) {
 
     py::class_<pallas::Thread>(m, "Thread", "A Pallas thread.")
             .def_readonly("id", &pallas::Thread::id)
-            .def_property_readonly("starting_timestamp",
-                                   [](const pallas::Thread &self) { return self.first_timestamp; })
-            .def_property_readonly("finish_timestamp", [](const pallas::Thread &self) {
-                return (self.first_timestamp + self.sequences[self.sequence_id_map[self.sequence_root]].durations->at(0));
-            })
+            .def_property_readonly("starting_timestamp", &pallas::Thread::getFirstTimestamp)
+            .def_property_readonly("finish_timestamp", &pallas::Thread::getLastTimestamp,
+                                   "Timestamp of the end of the thread (0 if the thread is empty).")
+            .def_property_readonly("duration", &pallas::Thread::getDuration)
             .def_property_readonly("events", [](pallas::Thread &self) { return threadGetEvents(self); })
             .def_property_readonly("sequences", [](pallas::Thread &self) { return threadGetSequences(self); })
             // TODO Add a getSequencesByName

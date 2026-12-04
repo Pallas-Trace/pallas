@@ -49,6 +49,40 @@ std::string Token_toString(pallas::Token t) {
     return out;
 }
 
+
+/** Name of a paradigm, without the PARADIGM_ prefix (e.g. "PTHREAD"). */
+static inline std::string paradigm_to_string(pallas::Paradigm paradigm) {
+    switch (paradigm) {
+        case pallas::PARADIGM_UNKNOWN: return "UNKNOWN";
+        case pallas::PARADIGM_USER: return "USER";
+        case pallas::PARADIGM_COMPILER: return "COMPILER";
+        case pallas::PARADIGM_OPENMP: return "OPENMP";
+        case pallas::PARADIGM_MPI: return "MPI";
+        case pallas::PARADIGM_CUDA: return "CUDA";
+        case pallas::PARADIGM_MEASUREMENT_SYSTEM: return "MEASUREMENT_SYSTEM";
+        case pallas::PARADIGM_PTHREAD: return "PTHREAD";
+        case pallas::PARADIGM_HMPP: return "HMPP";
+        case pallas::PARADIGM_OMPSS: return "OMPSS";
+        case pallas::PARADIGM_HARDWARE: return "HARDWARE";
+        case pallas::PARADIGM_GASPI: return "GASPI";
+        case pallas::PARADIGM_UPC: return "UPC";
+        case pallas::PARADIGM_SHMEM: return "SHMEM";
+        case pallas::PARADIGM_WINTHREAD: return "WINTHREAD";
+        case pallas::PARADIGM_QTTHREAD: return "QTTHREAD";
+        case pallas::PARADIGM_ACETHREAD: return "ACETHREAD";
+        case pallas::PARADIGM_TBBTHREAD: return "TBBTHREAD";
+        case pallas::PARADIGM_OPENACC: return "OPENACC";
+        case pallas::PARADIGM_OPENCL: return "OPENCL";
+        case pallas::PARADIGM_MTAPI: return "MTAPI";
+        case pallas::PARADIGM_SAMPLING: return "SAMPLING";
+        case pallas::PARADIGM_NONE: return "NONE";
+        case pallas::PARADIGM_HIP: return "HIP";
+        case pallas::PARADIGM_KOKKOS: return "KOKKOS";
+        case pallas::PARADIGM_OPENMP_TARGET: return "OPENMP_TARGET";
+    }
+    return "UNKNOWN";
+}
+
 py::dict& EventData_get_data(pallas::EventData* data) {
     auto& dict = *new py::dict();
 #define ADD_TO_DICT(name) dict[#name] = name
@@ -136,24 +170,25 @@ py::dict& EventData_get_data(pallas::EventData* data) {
     case pallas::PALLAS_EVENT_METRIC: {
         pallas::MetricRef metric;
         uint8_t numberOfMetrics = 0;
-        pallas::MetricValue* metricValues = nullptr;
-        pallas::pallas_read_metric(data, nullptr, &metric, &numberOfMetrics, &metricValues);
-        py::list values = MetricValues_to_list(numberOfMetrics, metricValues);
-        delete[] metricValues;
+        // The values are stored in the attributes of each occurrence
+        pallas::pallas_read_metric(data, nullptr, &metric, &numberOfMetrics);
         ADD_TO_DICT(metric);
-        ADD_TO_DICT(values);
         break;
     }
     case pallas::PALLAS_EVENT_THREAD_ACQUIRE_LOCK: {
+        pallas::Paradigm paradigm;
         uint32_t lockID, acquisitionOrder;
-        pallas::pallas_read_thread_acquire_lock(data, nullptr, &lockID, &acquisitionOrder);
+        pallas::pallas_read_thread_acquire_lock(data, nullptr, &paradigm, &lockID, &acquisitionOrder);
+        dict["paradigm"] = paradigm_to_string(paradigm);
         ADD_TO_DICT(lockID);
         ADD_TO_DICT(acquisitionOrder);
         break;
     }
     case pallas::PALLAS_EVENT_THREAD_RELEASE_LOCK: {
+        pallas::Paradigm paradigm;
         uint32_t lockID, acquisitionOrder;
-        pallas::pallas_read_thread_release_lock(data, nullptr, &lockID, &acquisitionOrder);
+        pallas::pallas_read_thread_release_lock(data, nullptr, &paradigm, &lockID, &acquisitionOrder);
+        dict["paradigm"] = paradigm_to_string(paradigm);
         ADD_TO_DICT(lockID);
         ADD_TO_DICT(acquisitionOrder);
         break;

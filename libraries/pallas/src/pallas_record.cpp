@@ -30,8 +30,13 @@ void pallas_event_pop_data(const EventData *e, void *data, size_t data_size, con
         *cursor = &e->event_data[0];
     }
 
-    memcpy(data, *cursor, data_size);
-    *cursor += data_size;
+    if ((size_t) *cursor - (size_t) e + data_size <= e->event_size ) {
+        memcpy(data, *cursor, data_size);
+        *cursor += data_size;
+    } else {
+        memset(data, 0, data_size);
+        pallas_warn("Trying to pop data that doesn't exist.\n");
+    }
 }
 
 void pallas_record_generic(ThreadWriter *thread_writer,
@@ -628,9 +633,11 @@ void pallas_read_omp_acquire_lock(const EventData *data,
 }
 
 
+
 void pallas_record_thread_acquire_lock(ThreadWriter *thread_writer,
                                        AttributeList *attribute_list,
                                        pallas_timestamp_t time,
+                                       enum Paradigm paradigm,
                                        uint32_t lockID,
                                        uint32_t acquisitionOrder) {
     if (pallas_recursion_shield)
@@ -639,22 +646,25 @@ void pallas_record_thread_acquire_lock(ThreadWriter *thread_writer,
     EventData e;
     init_event(&e, PALLAS_EVENT_THREAD_ACQUIRE_LOCK);
     push_data(&e, &lockID, sizeof(lockID));
+    push_data(&e, &paradigm, sizeof(paradigm));
     //push_data(&e, &acquisitionOrder, sizeof(acquisitionOrder));
     TokenId e_id = thread_writer->getEventId(&e);
-    // TODO We are currently discarding the "OTF2 PARADIGM" argument from OTF2
-    //      And I'm not sure this is a good idea.
     thread_writer->storeEvent(PALLAS_SINGLETON, e_id, time, attribute_list);
     pallas_recursion_shield--;
 }
 
 void pallas_read_thread_acquire_lock(const EventData *data,
                                      AttributeList **attribute_list,
+                                     enum Paradigm *paradigm,
                                      uint32_t *lockID,
                                      uint32_t *acquisitionOrder) {
     PALLAS_READ_PROLOG(PALLAS_EVENT_THREAD_ACQUIRE_LOCK);
     if (attribute_list) *attribute_list = NULL;
 
+
     if (lockID) pallas_event_pop_data(data, lockID, sizeof(*lockID), &cursor);
+    if (paradigm) pallas_event_pop_data(data, paradigm, sizeof(*paradigm), &cursor);
+
     if (acquisitionOrder) *acquisitionOrder = 0;
 }
 
@@ -662,6 +672,7 @@ void pallas_read_thread_acquire_lock(const EventData *data,
 void pallas_record_thread_release_lock(ThreadWriter *thread_writer,
                                        AttributeList *attribute_list,
                                        pallas_timestamp_t time,
+                                       enum Paradigm paradigm,
                                        uint32_t lockID,
                                        uint32_t acquisitionOrder) {
     if (pallas_recursion_shield)
@@ -670,6 +681,8 @@ void pallas_record_thread_release_lock(ThreadWriter *thread_writer,
     EventData e;
     init_event(&e, PALLAS_EVENT_THREAD_RELEASE_LOCK);
     push_data(&e, &lockID, sizeof(lockID));
+    /* Two locks of different paradigms may have the same ID. */
+    push_data(&e, &paradigm, sizeof(paradigm));
     //push_data(&e, &acquisitionOrder, sizeof(acquisitionOrder));
     TokenId e_id = thread_writer->getEventId(&e);
     thread_writer->storeEvent(PALLAS_SINGLETON, e_id, time, attribute_list);
@@ -678,12 +691,15 @@ void pallas_record_thread_release_lock(ThreadWriter *thread_writer,
 
 void pallas_read_thread_release_lock(const EventData *data,
                                      AttributeList **attribute_list,
+                                     enum Paradigm *paradigm,
                                      uint32_t *lockID,
                                      uint32_t *acquisitionOrder) {
     PALLAS_READ_PROLOG(PALLAS_EVENT_THREAD_RELEASE_LOCK);
     if (attribute_list) *attribute_list = NULL;
 
     if (lockID) pallas_event_pop_data(data, lockID, sizeof(*lockID), &cursor);
+    if (paradigm) pallas_event_pop_data(data, paradigm, sizeof(*paradigm), &cursor);
+
     if (acquisitionOrder) *acquisitionOrder = 0;
 }
 
@@ -852,37 +868,98 @@ void pallas_record_metric(ThreadWriter *thread_writer,
 			  MetricRef metric,
 			  uint8_t numberOfMetrics,
 			  const MetricValue* metricValues) {
-  if (pallas_recursion_shield)
+    if (pallas_recursion_shield)
         return;
     pallas_recursion_shield++;
 
+    /* The event only contains the metric and the type of its values, so that all the
+     * measurements of a metric are occurrences of the same event. The measured values
+     * are stored in the attribute list of the occurrence. */
     EventData e;
     init_event(&e, PALLAS_EVENT_METRIC);
     push_data(&e, &metric, sizeof(metric));
     push_data(&e, &numberOfMetrics, sizeof(numberOfMetrics));
-    for(auto i = 0; i<numberOfMetrics; i++) {
-      push_data(&e, &metricValues[i], sizeof(metricValues[i]));
+    for (auto i = 0; i < numberOfMetrics; i++) {
+        Type type = metricValues[i].type;
+        push_data(&e, &type, sizeof(type));
     }
+
+    AttributeList values;
+    if (attributeList) {
+        memcpy(&values, attributeList, attributeList->struct_size);
+    } else {
+        pallas_attribute_list_init(&values);
+    }
+
+    const Metric* m = thread_writer->thread->archive->getMetric(metric);
+    for (auto i = 0; i < numberOfMetrics; i++) {
+        AttributeRef ref = PALLAS_METRIC_UNKNOWN_MEMBER_ATTRIBUTE_REF;
+        if (m && i < m->numberOfMetrics)
+            ref = PALLAS_METRIC_MEMBER_ATTRIBUTE_REF(m->metric_members[i]);
+
+        size_t value_size = get_value_size(metricValues[i].type);
+        AttributeValue value;
+        memset(&value, 0, sizeof(value));
+        memcpy(&value, &metricValues[i].value, value_size);
+        pallas_attribute_list_add_attribute(&values, ref, value_size, value);
+    }
+
     TokenId e_id = thread_writer->getEventId(&e);
-    thread_writer->storeEvent(PALLAS_SINGLETON, e_id, time, attributeList);
+    thread_writer->storeEvent(PALLAS_SINGLETON, e_id, time, &values);
     pallas_recursion_shield--;
 }
 
-  void pallas_read_metric(const EventData *data, struct AttributeList **attribute_list,
-			  MetricRef *metric,
-			  uint8_t *numberOfMetrics,
-			  MetricValue** metricValues) {
+void pallas_read_metric_occurrence(const EventData* data,
+                                   const AttributeList* occurrence_attributes,
+                                   MetricRef* metric,
+                                   uint8_t* numberOfMetrics,
+                                   MetricValue** metricValues) {
     PALLAS_READ_PROLOG(PALLAS_EVENT_METRIC);
-    if (attribute_list) *attribute_list = nullptr; // TODO : add support for attribute_lists
-    if(metric) pallas_event_pop_data(data, metric, sizeof(*metric), &cursor);
-    if (numberOfMetrics) {
-      pallas_event_pop_data(data, numberOfMetrics, sizeof(*numberOfMetrics), &cursor);
-      *metricValues=new MetricValue[*numberOfMetrics];
+    MetricRef metric_ref;
+    uint8_t nb_values;
+    pallas_event_pop_data(data, &metric_ref, sizeof(metric_ref), &cursor);
+    pallas_event_pop_data(data, &nb_values, sizeof(nb_values), &cursor);
+    if (metric)
+        *metric = metric_ref;
+    if (numberOfMetrics)
+        *numberOfMetrics = nb_values;
+    if (!metricValues)
+        return;
 
-      for(auto i=0; i< *numberOfMetrics; i++) {
-	pallas_event_pop_data(data, &(*metricValues)[i], sizeof(MetricValue), &cursor);
-      }
+    auto* values = new MetricValue[nb_values];
+    memset(values, 0, sizeof(MetricValue) * nb_values);
+    *metricValues = values;
+    for (auto i = 0; i < nb_values; i++)
+        values[i].type = PALLAS_TYPE_NONE;
+
+    Type types[UINT8_MAX];
+    for (auto i = 0; i < nb_values; i++)
+        pallas_event_pop_data(data, &types[i], sizeof(types[i]), &cursor);
+
+    if (!occurrence_attributes)
+        return;
+
+    /* Fetch the values from the attribute list of the occurrence */
+    uint16_t pos = 0;
+    int value_index = 0;
+    for (int i = 0; i < occurrence_attributes->nb_values && value_index < nb_values; i++) {
+        AttributeData attr;
+        pallas_attribute_list_pop_data(occurrence_attributes, &attr, &pos);
+        if (!PALLAS_IS_METRIC_ATTRIBUTE_REF(attr.ref))
+            continue;
+        values[value_index].type = types[value_index];
+        memcpy(&values[value_index].value, &attr.value, get_value_size(types[value_index]));
+        value_index++;
     }
+}
+
+void pallas_read_metric(const EventData* data,
+                        struct AttributeList** attribute_list,
+                        MetricRef* metric,
+                        uint8_t* numberOfMetrics) {
+    if (attribute_list)
+        *attribute_list = nullptr;
+    pallas_read_metric_occurrence(data, nullptr, metric, numberOfMetrics, nullptr);
 }
 
 

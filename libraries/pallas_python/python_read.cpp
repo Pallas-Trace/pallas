@@ -159,24 +159,6 @@ std::map<pallas::MetricRef, PyMetric> Trace_get_metrics(pallas::GlobalArchive& t
     return map;
 }
 
-py::list MetricValues_to_list(uint8_t nb_values, const pallas::MetricValue* values) {
-    py::list list;
-    for (uint8_t i = 0; i < nb_values; i++) {
-        switch (values[i].type) {
-        case pallas::PALLAS_TYPE_INT64:
-            list.append(values[i].value.int64);
-            break;
-        case pallas::PALLAS_TYPE_UINT64:
-            list.append(values[i].value.uint64);
-            break;
-        default:
-            list.append(metric_value_as_double(values[i]));
-            break;
-        }
-    }
-    return list;
-}
-
 py::dict threadGetMetrics(pallas::Thread& thread) {
     struct Series {
         std::vector<std::pair<uint64_t, double>> samples;
@@ -189,17 +171,19 @@ py::dict threadGetMetrics(pallas::Thread& thread) {
             continue;
         pallas::MetricRef metric_ref;
         uint8_t nb_values = 0;
-        pallas::MetricValue* values = nullptr;
-        pallas::pallas_read_metric(&event.data, nullptr, &metric_ref, &nb_values, &values);
+        pallas::pallas_read_metric(&event.data, nullptr, &metric_ref, &nb_values);
         const pallas::Metric* metric = thread.archive->getMetric(metric_ref);
         for (size_t occ = 0; occ < event.nb_occurrences; occ++) {
             uint64_t ts = event.timestamps->at(occ);
+            // The measured values are stored in the attribute list of each occurrence
+            pallas::MetricValue* values = nullptr;
+            pallas::pallas_read_metric_occurrence(&event.data, event.getAttributeList(occ), nullptr, &nb_values, &values);
             for (uint8_t i = 0; i < nb_values; i++) {
                 pallas::MetricMemberRef member = (metric && i < metric->numberOfMetrics) ? metric->metric_members[i] : PALLAS_METRICMEMBERREF_INVALID;
                 series[member].samples.emplace_back(ts, metric_value_as_double(values[i]));
             }
+            delete[] values;
         }
-        delete[] values;
     }
 
     py::dict result;
@@ -486,25 +470,11 @@ static py::dict attribute_list_to_dict(pallas::Archive* archive, const pallas::A
   return result;
 }
 
-/* The attribute lists of an event are stored one after the other in its
- * attribute buffer, sorted by occurrence index; occurrences without attribute
- * have no list.  The buffer is scanned from the start, so that the result does
- * not depend on the previous calls (when a trace is read, attribute_pos is the
- * size of the buffer, not a reading cursor). */
 py::dict get_attributes(PyEvent& event, size_t occurrence) {
-  const pallas::Event* summary = event.self;
-  if (summary->attribute_buffer == nullptr)
+  const pallas::AttributeList* attribute_list = event.self->getAttributeList(occurrence);
+  if (attribute_list == nullptr)
     return py::dict();
-  size_t pos = 0;
-  while (pos + ATTRIBUTE_LIST_HEADER_SIZE <= summary->attribute_buffer_size) {
-    auto* attribute_list = (const pallas::AttributeList*)&summary->attribute_buffer[pos];
-    if (attribute_list->struct_size == 0 || attribute_list->index > (int64_t)occurrence)
-      break;
-    if (attribute_list->index == (int64_t)occurrence)
-      return attribute_list_to_dict(event.thread->archive, attribute_list);
-    pos += attribute_list->struct_size;
-  }
-  return py::dict();
+  return attribute_list_to_dict(event.thread->archive, attribute_list);
 }
 
 /* {occurrence index: {name: value}} of all the occurrences of an event that have attributes. */
@@ -513,8 +483,10 @@ py::dict get_all_attributes(PyEvent& event) {
   const pallas::Event* summary = event.self;
   if (summary->attribute_buffer == nullptr)
     return result;
+  /* The attribute lists are stored one after the other in the attribute buffer
+   * (attribute_pos bytes are used), sorted by occurrence index. */
   size_t pos = 0;
-  while (pos + ATTRIBUTE_LIST_HEADER_SIZE <= summary->attribute_buffer_size) {
+  while (pos + ATTRIBUTE_LIST_HEADER_SIZE <= summary->attribute_pos) {
     auto* attribute_list = (const pallas::AttributeList*)&summary->attribute_buffer[pos];
     if (attribute_list->struct_size == 0)
       break;

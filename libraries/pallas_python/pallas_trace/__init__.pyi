@@ -519,9 +519,14 @@ class Thread:
         (timestamps in ns, like the other timestamps; values as float64, not scaled by base**exponent).
         """
     @property
+    def duration(self) -> int: ...
+    @property
     def events(self) -> list[Event]: ...
     @property
-    def finish_timestamp(self) -> int: ...
+    def finish_timestamp(self) -> int:
+        """
+        Timestamp of the end of the thread (0 if the thread is empty).
+        """
     @property
     def id(self) -> int: ...
     @property
