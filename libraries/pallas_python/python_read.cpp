@@ -159,24 +159,6 @@ std::map<pallas::MetricRef, PyMetric> Trace_get_metrics(pallas::GlobalArchive& t
     return map;
 }
 
-py::list MetricValues_to_list(uint8_t nb_values, const pallas::MetricValue* values) {
-    py::list list;
-    for (uint8_t i = 0; i < nb_values; i++) {
-        switch (values[i].type) {
-        case pallas::PALLAS_TYPE_INT64:
-            list.append(values[i].value.int64);
-            break;
-        case pallas::PALLAS_TYPE_UINT64:
-            list.append(values[i].value.uint64);
-            break;
-        default:
-            list.append(metric_value_as_double(values[i]));
-            break;
-        }
-    }
-    return list;
-}
-
 py::dict threadGetMetrics(pallas::Thread& thread) {
     struct Series {
         std::vector<std::pair<uint64_t, double>> samples;
@@ -189,17 +171,19 @@ py::dict threadGetMetrics(pallas::Thread& thread) {
             continue;
         pallas::MetricRef metric_ref;
         uint8_t nb_values = 0;
-        pallas::MetricValue* values = nullptr;
-        pallas::pallas_read_metric(&event.data, nullptr, &metric_ref, &nb_values, &values);
+        pallas::pallas_read_metric(&event.data, nullptr, &metric_ref, &nb_values);
         const pallas::Metric* metric = thread.archive->getMetric(metric_ref);
         for (size_t occ = 0; occ < event.nb_occurrences; occ++) {
             uint64_t ts = event.timestamps->at(occ);
+            // The measured values are stored in the attribute list of each occurrence
+            pallas::MetricValue* values = nullptr;
+            pallas::pallas_read_metric_occurrence(&event.data, event.getAttributeList(occ), nullptr, &nb_values, &values);
             for (uint8_t i = 0; i < nb_values; i++) {
                 pallas::MetricMemberRef member = (metric && i < metric->numberOfMetrics) ? metric->metric_members[i] : PALLAS_METRICMEMBERREF_INVALID;
                 series[member].samples.emplace_back(ts, metric_value_as_double(values[i]));
             }
+            delete[] values;
         }
-        delete[] values;
     }
 
     py::dict result;
@@ -403,24 +387,9 @@ int get_read_flags_from_bools(bool enter_sequence, bool enter_loop) {
 py::dict get_attributes(PyEvent& event, size_t occurrence) {
   py::dict result;
   pallas::Archive* archive = event.thread->archive;
-  auto* summary = event.self;
-  pallas::AttributeList* attribute_list;
-  if (event.self->attribute_buffer == nullptr)
+  pallas::AttributeList* attribute_list = event.self->getAttributeList(occurrence);
+  if (attribute_list == nullptr)
     return result;
-  if (summary->attribute_pos < summary->attribute_buffer_size) {
-    attribute_list = (pallas::AttributeList*)&summary->attribute_buffer[summary->attribute_pos];
-    while (attribute_list->index < occurrence) { /* move to the next attribute until we reach the needed index */
-      summary->attribute_pos += attribute_list->struct_size;
-      if (summary->attribute_pos >= summary->attribute_buffer_size)
-	return result;
-      attribute_list = (pallas::AttributeList*)&summary->attribute_buffer[summary->attribute_pos];
-    }
-    if (attribute_list->index > occurrence) {
-      pallas_error("Error fetching attribute %zu. We went too far (cur position: %d) !\n", occurrence, attribute_list->index);
-    }
-  } else {
-    return result;
-  }
    
   byte* reading_addr = (byte*)attribute_list->attributes;
   byte* reading_end = (byte*)attribute_list + attribute_list->struct_size;

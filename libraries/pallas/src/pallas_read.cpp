@@ -257,23 +257,7 @@ size_t ThreadReader::getCurrentTokenCount(Token t) const {
 }
 
 AttributeList* ThreadReader::getEventAttributeList(Token event_id, size_t occurrence_id) const {
-    auto* summary = getEvent(event_id);
-    if (summary->attribute_buffer == nullptr)
-        return nullptr;
-
-    byte* read_pos = summary->attribute_buffer;
-    AttributeList *attribute_list = (pallas::AttributeList*)read_pos;
-    while (attribute_list->index != occurrence_id) { /* move to the next attribute until we reach the needed index */
-        read_pos += attribute_list->struct_size;
-        if (read_pos > summary->attribute_buffer + summary->attribute_buffer_size) {
-            return nullptr;
-        }
-        attribute_list = (pallas::AttributeList*)read_pos;
-    }
-    if (attribute_list->index > occurrence_id) {
-        pallas_error("Error fetching attribute %zu. We went too far (cur position: %d) !\n", occurrence_id, attribute_list->index);
-    }
-    return attribute_list;
+    return getEvent(event_id)->getAttributeList(occurrence_id);
 }
 
 void ThreadReader::guessSequencesNames(std::map<pallas::Sequence*, std::string>& names) const {

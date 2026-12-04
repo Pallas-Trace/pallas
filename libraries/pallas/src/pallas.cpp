@@ -143,7 +143,34 @@ Event::Event(TokenId token_id, const EventData& e) {
     attribute_buffer = nullptr;
     attribute_buffer_size = 0;
     attribute_pos = 0;
+    attribute_cursor = 0;
     data = e;
+}
+
+AttributeList* Event::getAttributeList(size_t occurrence_id) const {
+    if (attribute_buffer == nullptr)
+        return nullptr;
+
+    /* Attribute lists are sorted by occurrence index. Start from the last list that was looked up
+     * (if it is not after the requested occurrence) so that a sequential traversal is linear. */
+    const size_t end = attribute_pos;
+    size_t offset = attribute_cursor;
+    if (offset + ATTRIBUTE_LIST_HEADER_SIZE > end ||
+        reinterpret_cast<const AttributeList*>(&attribute_buffer[offset])->index > static_cast<int>(occurrence_id)) {
+        offset = 0;
+    }
+
+    while (offset + ATTRIBUTE_LIST_HEADER_SIZE <= end) {
+        auto* attribute_list = reinterpret_cast<AttributeList*>(&attribute_buffer[offset]);
+        if (attribute_list->index >= static_cast<int>(occurrence_id)) {
+            const_cast<Event*>(this)->attribute_cursor = offset;
+            return attribute_list->index == static_cast<int>(occurrence_id) ? attribute_list : nullptr;
+        }
+        if (attribute_list->struct_size == 0)
+            break;
+        offset += attribute_list->struct_size;
+    }
+    return nullptr;
 }
 
 Event* Thread::getEvent(Token token) const {
@@ -499,22 +526,14 @@ std::string Thread::getEventString(EventData* e) const {
     case PALLAS_EVENT_METRIC: {
       MetricRef metric;
       uint8_t numberOfMetrics;
-      MetricValue* metricValues = nullptr;
-      pallas_read_metric(e, nullptr, &metric, &numberOfMetrics, &metricValues);
+      pallas_read_metric(e, nullptr, &metric, &numberOfMetrics);
 
+      /* The values are stored in the attributes of each occurrence */
       const Metric* m = archive->getMetric(metric);
-      std::string s="METRIC("+metricRefToString(metric);
-
-      for (auto i = 0; i < numberOfMetrics; i++) {
-          if (m && i < m->numberOfMetrics) {
-              MetricMemberRef mm_ref = m->metric_members[i];
-              s += ", " + metricMemberRefToString(mm_ref) + "=" + metricValues[i].to_string();
-          } else {
-              s += ", " + metricValues[i].to_string();
-          }
-      }
-      s+=")";
-      delete [] metricValues;
+      std::string s = "METRIC(" + metricRefToString(metric);
+      for (auto i = 0; m && i < numberOfMetrics && i < m->numberOfMetrics; i++)
+          s += ", " + metricMemberRefToString(m->metric_members[i]);
+      s += ")";
       return s;
     }
     case PALLAS_EVENT_GENERIC: {
