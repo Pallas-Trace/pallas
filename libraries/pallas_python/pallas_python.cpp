@@ -198,7 +198,10 @@ PYBIND11_MODULE(_core, m) {
                 return PyLinkedVector{self.self->timestamps, nullptr};
             })
             .def("name", [](const PyEvent &self) { return self.thread->getEventString(&self.self->data); })
-            .def("get_attributes", get_attributes)
+            .def("get_attributes", get_attributes,
+                 "Attributes {name: value} of an occurrence of the event ({} if it has none).")
+            .def("get_all_attributes", get_all_attributes,
+                 "{occurrence index: {name: value}} of the occurrences of the event that have attributes.")
             .def("__repr__", [](const PyEvent &self) {
                 return "<pallas_python.Event " + std::to_string(self.self->id) + ">";
             });
