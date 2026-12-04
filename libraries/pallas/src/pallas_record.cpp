@@ -30,8 +30,13 @@ void pallas_event_pop_data(const EventData *e, void *data, size_t data_size, con
         *cursor = &e->event_data[0];
     }
 
-    memcpy(data, *cursor, data_size);
-    *cursor += data_size;
+    if ((size_t) *cursor - (size_t) e + data_size <= e->event_size ) {
+        memcpy(data, *cursor, data_size);
+        *cursor += data_size;
+    } else {
+        memset(data, 0, data_size);
+        pallas_warn("Trying to pop data that doesn't exist.\n");
+    }
 }
 
 void pallas_record_generic(ThreadWriter *thread_writer,
