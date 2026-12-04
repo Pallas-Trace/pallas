@@ -400,34 +400,15 @@ int get_read_flags_from_bools(bool enter_sequence, bool enter_loop) {
     return flags;
 }
 
-py::dict get_attributes(PyEvent& event, size_t occurrence) {
+/* Attributes of one AttributeList, as {name: value}. */
+static py::dict attribute_list_to_dict(pallas::Archive* archive, const pallas::AttributeList* attribute_list) {
   py::dict result;
-  pallas::Archive* archive = event.thread->archive;
-  auto* summary = event.self;
-  pallas::AttributeList* attribute_list;
-  if (event.self->attribute_buffer == nullptr)
-    return result;
-  if (summary->attribute_pos < summary->attribute_buffer_size) {
-    attribute_list = (pallas::AttributeList*)&summary->attribute_buffer[summary->attribute_pos];
-    while (attribute_list->index < occurrence) { /* move to the next attribute until we reach the needed index */
-      summary->attribute_pos += attribute_list->struct_size;
-      if (summary->attribute_pos >= summary->attribute_buffer_size)
-	return result;
-      attribute_list = (pallas::AttributeList*)&summary->attribute_buffer[summary->attribute_pos];
-    }
-    if (attribute_list->index > occurrence) {
-      pallas_error("Error fetching attribute %zu. We went too far (cur position: %d) !\n", occurrence, attribute_list->index);
-    }
-  } else {
-    return result;
-  }
-   
-  byte* reading_addr = (byte*)attribute_list->attributes;
-  byte* reading_end = (byte*)attribute_list + attribute_list->struct_size;
+  const byte* reading_addr = (const byte*)attribute_list->attributes;
+  const byte* reading_end = (const byte*)attribute_list + attribute_list->struct_size;
   for (int i = 0; i < attribute_list->nb_values; i++) {
     if (reading_addr >= reading_end)
       break;
-    pallas::AttributeData* data = (pallas::AttributeData*)reading_addr;
+    const pallas::AttributeData* data = (const pallas::AttributeData*)reading_addr;
     uint16_t size = data->struct_size;
     if (size == 0)
       break;
@@ -501,6 +482,44 @@ py::dict get_attributes(PyEvent& event, size_t occurrence) {
       }
     }
     reading_addr += size;
+  }
+  return result;
+}
+
+/* The attribute lists of an event are stored one after the other in its
+ * attribute buffer, sorted by occurrence index; occurrences without attribute
+ * have no list.  The buffer is scanned from the start, so that the result does
+ * not depend on the previous calls (when a trace is read, attribute_pos is the
+ * size of the buffer, not a reading cursor). */
+py::dict get_attributes(PyEvent& event, size_t occurrence) {
+  const pallas::Event* summary = event.self;
+  if (summary->attribute_buffer == nullptr)
+    return py::dict();
+  size_t pos = 0;
+  while (pos + ATTRIBUTE_LIST_HEADER_SIZE <= summary->attribute_buffer_size) {
+    auto* attribute_list = (const pallas::AttributeList*)&summary->attribute_buffer[pos];
+    if (attribute_list->struct_size == 0 || attribute_list->index > (int64_t)occurrence)
+      break;
+    if (attribute_list->index == (int64_t)occurrence)
+      return attribute_list_to_dict(event.thread->archive, attribute_list);
+    pos += attribute_list->struct_size;
+  }
+  return py::dict();
+}
+
+/* {occurrence index: {name: value}} of all the occurrences of an event that have attributes. */
+py::dict get_all_attributes(PyEvent& event) {
+  py::dict result;
+  const pallas::Event* summary = event.self;
+  if (summary->attribute_buffer == nullptr)
+    return result;
+  size_t pos = 0;
+  while (pos + ATTRIBUTE_LIST_HEADER_SIZE <= summary->attribute_buffer_size) {
+    auto* attribute_list = (const pallas::AttributeList*)&summary->attribute_buffer[pos];
+    if (attribute_list->struct_size == 0)
+      break;
+    result[py::int_(attribute_list->index)] = attribute_list_to_dict(event.thread->archive, attribute_list);
+    pos += attribute_list->struct_size;
   }
   return result;
 }
