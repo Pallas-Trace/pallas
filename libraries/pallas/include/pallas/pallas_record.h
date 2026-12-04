@@ -41,11 +41,11 @@ extern void pallas_read_thread_fork(const EventData* data,AttributeList** attrib
 extern void pallas_record_thread_join(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time);
 extern void pallas_read_thread_join(const EventData* data,AttributeList** attribute_list);
 
-extern void pallas_record_thread_acquire_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, uint32_t lockID, uint32_t acquisitionOrder);
-extern void pallas_read_thread_acquire_lock(const EventData* data,AttributeList** attribute_list, uint32_t* lockID, uint32_t* acquisitionOrder);
+extern void pallas_record_thread_acquire_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, enum Paradigm paradigm, uint32_t lockID, uint32_t acquisitionOrder);
+extern void pallas_read_thread_acquire_lock(const EventData* data,AttributeList** attribute_list, enum Paradigm* paradigm, uint32_t* lockID, uint32_t* acquisitionOrder);
 
-extern void pallas_record_thread_release_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, uint32_t lockID, uint32_t acquisitionOrder);
-extern void pallas_read_thread_release_lock(const EventData* data,AttributeList** attribute_list, uint32_t* lockID, uint32_t* acquisitionOrder);
+extern void pallas_record_thread_release_lock(ThreadWriter* thread_writer, AttributeList* attribute_list, pallas_timestamp_t time, enum Paradigm paradigm, uint32_t lockID, uint32_t acquisitionOrder);
+extern void pallas_read_thread_release_lock(const EventData* data,AttributeList** attribute_list, enum Paradigm* paradigm, uint32_t* lockID, uint32_t* acquisitionOrder);
 
 extern void pallas_record_mpi_send(ThreadWriter* thread_writer,
                                    AttributeList* attribute_list,

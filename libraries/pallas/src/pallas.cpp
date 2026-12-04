@@ -455,10 +455,11 @@ std::string Thread::getEventString(EventData* e) const {
         return "OMP_ACQUIRE_LOCK(lockID=" + std::to_string(lockID) + ")";
     }
     case PALLAS_EVENT_THREAD_ACQUIRE_LOCK: {
+        Paradigm paradigm;
         uint32_t lockID;
         uint32_t acquisitionOrder;
-        pallas_read_thread_acquire_lock(e, nullptr, &lockID, &acquisitionOrder);
-        return "THREAD_ACQUIRE_LOCK(lockID=" + std::to_string(lockID) + ")";
+        pallas_read_thread_acquire_lock(e, nullptr, &paradigm, &lockID, &acquisitionOrder);
+        return "THREAD_ACQUIRE_LOCK(paradigm=" + std::to_string(paradigm) + ", lockID=" + std::to_string(lockID) + ")";
     }
     case PALLAS_EVENT_OMP_RELEASE_LOCK: {
         uint32_t lockID;
@@ -467,10 +468,11 @@ std::string Thread::getEventString(EventData* e) const {
         return "OMP_RELEASE_LOCK(lockID=" + std::to_string(lockID) + ")";
     }
     case PALLAS_EVENT_THREAD_RELEASE_LOCK: {
+        Paradigm paradigm;
         uint32_t lockID;
         uint32_t acquisitionOrder;
-        pallas_read_thread_release_lock(e, nullptr, &lockID, &acquisitionOrder);
-        return "THREAD_RELEASE_LOCK(lockID=" + std::to_string(lockID) + ")";
+        pallas_read_thread_release_lock(e, nullptr, &paradigm, &lockID, &acquisitionOrder);
+        return "THREAD_RELEASE_LOCK(paradigm=" + std::to_string(paradigm) + ", lockID=" + std::to_string(lockID) + ")";
     }
     case PALLAS_EVENT_OMP_TASK_CREATE: {
         uint64_t taskID;
