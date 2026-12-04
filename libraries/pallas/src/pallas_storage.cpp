@@ -1021,7 +1021,7 @@ static void _pallas_store_attribute_values(pallas::Event* e, const File& file, c
 static void _pallas_read_attribute_values(pallas::Event* e, const File& file, const pallas::ParameterHandler& parameter_handler, uint8_t abi_version) {
   file.read(&e->attribute_pos, sizeof(e->attribute_pos), 1);
   e->attribute_buffer_size = e->attribute_pos;
-  e->attribute_pos = 0;
+  e->attribute_cursor = 0;
   e->attribute_buffer = nullptr;
 
   if (e->attribute_buffer_size > 0) {
@@ -1127,6 +1127,7 @@ static void readEvent(pallas::Event& event,
     event.attribute_buffer = nullptr;
     event.attribute_buffer_size = serialized_attr_size;
     event.attribute_pos = serialized_attr_size;
+    event.attribute_cursor = 0;
 
     if (serialized_attr_size > 0) {
         event.attribute_buffer = new byte[serialized_attr_size];

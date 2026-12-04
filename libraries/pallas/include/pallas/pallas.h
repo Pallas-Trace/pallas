@@ -368,12 +368,17 @@ typedef struct Event {
     byte* attribute_buffer;
     /** Size of #attribute_buffer.*/
     size_t attribute_buffer_size;
-    /** Position of #attribute_buffer.*/
+    /** Position of #attribute_buffer (ie. number of bytes used in #attribute_buffer).*/
     size_t attribute_pos;
+    /** Offset in #attribute_buffer of the last AttributeList that was looked up.
+     * Only used as a hint to speed up the sequential lookup of attribute lists. Not stored. */
+    size_t attribute_cursor;
 #ifdef __cplusplus
   Event(TokenId, const EventData&);
   Event() = default;
   void cleanEvent();
+  /** Returns the AttributeList attached to the given occurrence of that Event, or nullptr if there is none. */
+  [[nodiscard]] struct AttributeList* getAttributeList(size_t occurrence_id) const;
 #endif
 } Event;
 
@@ -606,6 +611,19 @@ typedef struct Comm {
 typedef Ref MetricMemberRef;
 /** Invalid MetricMemberRef */
 #define PALLAS_METRICMEMBERREF_INVALID ((PALLAS(MetricMemberRef))PALLAS_UNDEFINED_UINT32)
+
+/** The values of METRIC events are not stored in the event itself (otherwise, each measurement would
+ * create a new event), but in the attribute list of each occurrence. Each MetricMember is associated
+ * with an Attribute whose reference is in a reserved range. */
+#define PALLAS_METRIC_ATTRIBUTE_REF_BASE ((uint32_t)0xF0000000u)
+/** Reference of the Attribute that stores the values of a MetricMember. */
+#define PALLAS_METRIC_MEMBER_ATTRIBUTE_REF(metric_member_ref) \
+  ((PALLAS(AttributeRef))(PALLAS_METRIC_ATTRIBUTE_REF_BASE | ((uint32_t)(metric_member_ref) & ~PALLAS_METRIC_ATTRIBUTE_REF_BASE)))
+/** Attribute reference used for a metric value whose MetricMember is unknown. */
+#define PALLAS_METRIC_UNKNOWN_MEMBER_ATTRIBUTE_REF ((PALLAS(AttributeRef))PALLAS_METRIC_MEMBER_ATTRIBUTE_REF(PALLAS_METRICMEMBERREF_INVALID))
+/** Returns true if the Attribute reference stores the value of a MetricMember. */
+#define PALLAS_IS_METRIC_ATTRIBUTE_REF(attribute_ref) \
+  ((((uint32_t)(attribute_ref)) & PALLAS_METRIC_ATTRIBUTE_REF_BASE) == PALLAS_METRIC_ATTRIBUTE_REF_BASE)
 
 typedef enum MetricType {
   PALLAS_METRIC_TYPE_OTHER, // Any metric of a type not explicitly listed below. 

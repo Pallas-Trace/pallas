@@ -20,6 +20,8 @@ add_executable(write_benchmark write_benchmark.c)
 add_executable(write_benchmark_CPP write_benchmark.cpp)
 add_executable(test_snapshot test_snapshot.cpp)
 add_executable(write_pattern write_pattern.cpp)
+add_executable(test_metrics test_metrics.cpp)
+add_test(NAME test_metrics COMMAND test_metrics)
 
 SET(TRACE_NAME ${CMAKE_CURRENT_BINARY_DIR}/write_benchmark_trace/main.pallas)
 SET(TRACE_NO_COMP_NAME ${CMAKE_CURRENT_BINARY_DIR}/write_benchmark_trace_None/main.pallas)

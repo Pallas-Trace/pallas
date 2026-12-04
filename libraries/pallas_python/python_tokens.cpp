@@ -136,12 +136,9 @@ py::dict& EventData_get_data(pallas::EventData* data) {
     case pallas::PALLAS_EVENT_METRIC: {
         pallas::MetricRef metric;
         uint8_t numberOfMetrics = 0;
-        pallas::MetricValue* metricValues = nullptr;
-        pallas::pallas_read_metric(data, nullptr, &metric, &numberOfMetrics, &metricValues);
-        py::list values = MetricValues_to_list(numberOfMetrics, metricValues);
-        delete[] metricValues;
+        // The values are stored in the attributes of each occurrence
+        pallas::pallas_read_metric(data, nullptr, &metric, &numberOfMetrics);
         ADD_TO_DICT(metric);
-        ADD_TO_DICT(values);
         break;
     }
     case pallas::PALLAS_EVENT_THREAD_ACQUIRE_LOCK: {
