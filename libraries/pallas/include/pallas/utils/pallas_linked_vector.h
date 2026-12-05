@@ -219,6 +219,12 @@ private:
     ~LinkedVector();
     /** Returns an array of size #size containing a copy of the values in this vector.*/
     [[nodiscard]] uint64_t* as_flat_array();
+    /**
+     * Copies the #size values of this vector to `output`, one SubArray at a time.
+     * This is linear in #size, whereas calling at() on each element walks back from
+     * the last SubArray every time.
+     */
+    void copy_to(uint64_t* output);
 };
 
 class LinkedDurationVector {
@@ -442,6 +448,12 @@ class LinkedDurationVector {
     ~LinkedDurationVector();
     /** Returns an array of size #size containing a copy of the values in this vector.*/
     [[nodiscard]] uint64_t* as_flat_array();
+    /**
+     * Copies the #size values of this vector to `output`, one SubArray at a time.
+     * This is linear in #size, whereas calling at() on each element walks back from
+     * the last SubArray every time.
+     */
+    void copy_to(uint64_t* output);
 
     // NOTE:
     // fix comments

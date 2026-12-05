@@ -414,8 +414,7 @@ SAME_FOR_BOTH_VECTORS(void, reset_offsets() {
     }
 })
 
-SAME_FOR_BOTH_VECTORS(uint64_t*, as_flat_array() {
-    auto * output = new uint64_t[size];
+SAME_FOR_BOTH_VECTORS(void, copy_to(uint64_t* output) {
     auto * start = first;
     size_t i = 0;
     while (start != nullptr) {
@@ -425,6 +424,11 @@ SAME_FOR_BOTH_VECTORS(uint64_t*, as_flat_array() {
         i += start->size;
         start = start->next;
     }
+})
+
+SAME_FOR_BOTH_VECTORS(uint64_t*, as_flat_array() {
+    auto * output = new uint64_t[size];
+    copy_to(output);
     return output;
 })
 

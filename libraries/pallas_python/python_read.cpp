@@ -337,23 +337,15 @@ py::tuple makePyObjectFromToken(pallas::Token t, pallas::ThreadReader& thread_re
 }
 
 py::array_t<uint64_t> linked_vector_to_numpy(PyLinkedVector& self) {
+    // Copy the SubArrays with memcpy: calling at() on each element walks back
+    // from the last SubArray every time (quadratic in the size of the vector).
     if (self.linked_vector) {
-        py::ssize_t n = self.linked_vector->size;
-        py::array_t<uint64_t> arr(n);
-        auto r = arr.mutable_unchecked<1>();
-
-        for (py::ssize_t i = 0; i < n; ++i) {
-            r(i) = self.linked_vector->at(i);
-        }
+        py::array_t<uint64_t> arr(self.linked_vector->size);
+        self.linked_vector->copy_to(arr.mutable_data());
         return arr;
     } else if (self.linked_duration_vector) {
-        py::ssize_t n = self.linked_duration_vector->size;
-        py::array_t<uint64_t> arr(n);
-        auto r = arr.mutable_unchecked<1>();
-
-        for (py::ssize_t i = 0; i < n; ++i) {
-            r(i) = self.linked_duration_vector->at(i);
-        }
+        py::array_t<uint64_t> arr(self.linked_duration_vector->size);
+        self.linked_duration_vector->copy_to(arr.mutable_data());
         return arr;
     }
 
