@@ -613,15 +613,18 @@ typedef Ref MetricMemberRef;
 #define PALLAS_METRICMEMBERREF_INVALID ((PALLAS(MetricMemberRef))PALLAS_UNDEFINED_UINT32)
 
 /** The values of METRIC events are not stored in the event itself (otherwise, each measurement would
- * create a new event), but in the attribute list of each occurrence. Each MetricMember is associated
- * with an Attribute whose reference is in a reserved range. */
+ * create a new event), but in the attribute list of each occurrence: the i-th value is stored in an
+ * attribute whose reference is PALLAS_METRIC_VALUE_ATTRIBUTE_REF(i), in a reserved range.
+ *
+ * The MetricMember of a value is given by its position in the Metric of the event, and is only
+ * resolved when reading: OTF2 allows the definitions to be written after the events, and the
+ * references of the MetricMembers are not restricted to a range (e.g. EZTrace splits the reference
+ * space among the MPI ranks). */
 #define PALLAS_METRIC_ATTRIBUTE_REF_BASE ((uint32_t)0xF0000000u)
-/** Reference of the Attribute that stores the values of a MetricMember. */
-#define PALLAS_METRIC_MEMBER_ATTRIBUTE_REF(metric_member_ref) \
-  ((PALLAS(AttributeRef))(PALLAS_METRIC_ATTRIBUTE_REF_BASE | ((uint32_t)(metric_member_ref) & ~PALLAS_METRIC_ATTRIBUTE_REF_BASE)))
-/** Attribute reference used for a metric value whose MetricMember is unknown. */
-#define PALLAS_METRIC_UNKNOWN_MEMBER_ATTRIBUTE_REF ((PALLAS(AttributeRef))PALLAS_METRIC_MEMBER_ATTRIBUTE_REF(PALLAS_METRICMEMBERREF_INVALID))
-/** Returns true if the Attribute reference stores the value of a MetricMember. */
+/** Reference of the Attribute that stores the index-th value of a METRIC event. */
+#define PALLAS_METRIC_VALUE_ATTRIBUTE_REF(index) \
+  ((PALLAS(AttributeRef))(PALLAS_METRIC_ATTRIBUTE_REF_BASE | ((uint32_t)(index) & ~PALLAS_METRIC_ATTRIBUTE_REF_BASE)))
+/** Returns true if the Attribute reference stores a value of a METRIC event. */
 #define PALLAS_IS_METRIC_ATTRIBUTE_REF(attribute_ref) \
   ((((uint32_t)(attribute_ref)) & PALLAS_METRIC_ATTRIBUTE_REF_BASE) == PALLAS_METRIC_ATTRIBUTE_REF_BASE)
 
@@ -967,6 +970,9 @@ typedef struct Thread {
     
     /** Prints the attributes of an EventOccurrence. */
     void printEventAttribute(const struct EventOccurrence *es) const;
+    /** Returns the attributes of an occurrence of a METRIC event, the values being named after
+     *  the MetricMembers of the metric (e.g. " { energy: 1.5, counter: 12 }"). */
+    std::string metricOccurrenceToString(const struct EventOccurrence *es) const;
     /** Returns the Attributes attached to an EventOccurrence. */
     std::vector<AttributeData> getAttributes(const struct EventOccurrence *es) const;
 

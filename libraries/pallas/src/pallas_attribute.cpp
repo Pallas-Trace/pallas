@@ -3,7 +3,9 @@
  * See LICENSE in top-level directory.
  */
 
+#include <algorithm>
 #include <cinttypes>
+#include <cstring>
 #include <iostream>
 #include <sstream>
 
@@ -11,6 +13,7 @@
 #include "pallas/pallas_attribute.h"
 #include "pallas/pallas_archive.h"
 #include "pallas/pallas_read.h"
+#include "pallas/pallas_record.h"
 
 #include "pallas/utils/pallas_log.h"
 #include <cstdarg>
@@ -420,7 +423,50 @@ std::vector<AttributeData> Thread::getAttributes(const struct EventOccurrence *e
 }
 
 void Thread::printEventAttribute(const struct EventOccurrence* e) const {
-  printAttributeList(e->attributes);
+  if (e && e->event && e->event->record == PALLAS_EVENT_METRIC && e->attributes) {
+    std::cout << metricOccurrenceToString(e);
+    return;
+  }
+  printAttributeList(e ? e->attributes : nullptr);
+}
+
+std::string Thread::metricOccurrenceToString(const struct EventOccurrence* e) const {
+  MetricRef metric_ref;
+  uint8_t nb_values = 0;
+  MetricValue* values = nullptr;
+  pallas_read_metric_occurrence(e->event, e->attributes, &metric_ref, &nb_values, &values);
+  const Metric* metric = archive->getMetric(metric_ref);
+
+  std::string s = " { ";
+  bool first = true;
+  auto separator = [&]() {
+    if (!first)
+      s += ", ";
+    first = false;
+  };
+  /* Attributes of the user */
+  for (const auto& attr : getAttributes(e->attributes)) {
+    if (PALLAS_IS_METRIC_ATTRIBUTE_REF(attr.ref))
+      continue;
+    separator();
+    s += attributeToString(&attr);
+  }
+  /* Values, named after the MetricMember at the same position in the Metric */
+  for (int i = 0; i < nb_values; i++) {
+    separator();
+    const MetricMember* member = nullptr;
+    if (metric && i < metric->numberOfMetrics)
+      member = archive->getMetricMember(metric->metric_members[i]);
+    const String* name = member ? archive->getString(member->name) : nullptr;
+    s += name ? name->str : "value#" + std::to_string(i);
+    s += ": ";
+    AttributeData value;
+    memset(&value, 0, sizeof(value));
+    memcpy(&value.value, &values[i].value, std::min(sizeof(value.value), sizeof(values[i].value)));
+    s += attributeValueToString(&value, values[i].type);
+  }
+  delete[] values;
+  return s + " }";
 }
 
 } // namespace pallas

@@ -185,13 +185,6 @@ void Definition::addMetricMember(MetricMemberRef self, pallas::StringRef name, p
   m.exponent = exponent;
   m.unit_ref = unit;
 
-  /* The values of that MetricMember are stored as attributes of the METRIC events occurrences.
-   * Define the corresponding attribute so that the values can be displayed with the MetricMember name. */
-  AttributeRef attribute_ref = PALLAS_METRIC_MEMBER_ATTRIBUTE_REF(self);
-  if (!getAttribute(attribute_ref)) {
-    addAttribute(attribute_ref, name, description, valueType);
-  }
-
   pallas_log(DebugLevel::Verbose, "Register metricMember #%zu{.ref=%d, .name=%d, .value_type=%d, .unit=%d}\n", metric_members.size() - 1,
 	     m.metric_member_ref, m.name, m.value_type, m.unit_ref);
 }

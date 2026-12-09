@@ -891,11 +891,10 @@ void pallas_record_metric(ThreadWriter *thread_writer,
         pallas_attribute_list_init(&values);
     }
 
-    const Metric* m = thread_writer->thread->archive->getMetric(metric);
+    /* The i-th value is stored in a reserved attribute; its MetricMember is resolved when reading
+     * (the Metric may not be defined yet). */
     for (auto i = 0; i < numberOfMetrics; i++) {
-        AttributeRef ref = PALLAS_METRIC_UNKNOWN_MEMBER_ATTRIBUTE_REF;
-        if (m && i < m->numberOfMetrics)
-            ref = PALLAS_METRIC_MEMBER_ATTRIBUTE_REF(m->metric_members[i]);
+        AttributeRef ref = PALLAS_METRIC_VALUE_ATTRIBUTE_REF(i);
 
         size_t value_size = get_value_size(metricValues[i].type);
         AttributeValue value;
